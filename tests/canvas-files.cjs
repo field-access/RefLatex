@@ -33,6 +33,16 @@ const root=path.resolve(__dirname,'..');
   assert.equal(await page.locator('#canvasSaveMenu').count(),0);
   assert.equal(await page.evaluate(()=>localStorage.getItem('reflatex-active-file')),null);
   assert.equal(await page.evaluate(()=>localStorage.getItem('reflatex-file-baseline')),null);
+  await page.keyboard.press('b');
+  await page.keyboard.press('Control+o');
+  assert.ok(await page.locator('#canvasOpenMenu').isVisible(),'Ctrl+O shows canvas options outside the hidden tray');
+  assert.ok(await page.locator('#toolbar').isHidden(),'Opening canvas options preserves the hidden tray');
+  assert.equal(await page.locator('#newBlankCanvas').evaluate(el=>el===document.activeElement),true,'Canvas options retain keyboard focus');
+  await page.keyboard.press('Escape');
+  assert.ok(await page.locator('#canvasOpenMenu').isHidden());
+  await page.keyboard.press('Control+o');await page.keyboard.press('Control+o');
+  assert.ok(await page.locator('#canvasOpenMenu').isHidden(),'Ctrl+O can close and reopen options with the tray hidden');
+  await page.keyboard.press('b');
   await page.evaluate(async()=>{
    for(const name of ['Physics.json','Chemistry.json']){
     const handle=createTestHandle(name);await __filesTest.canvasFiles.importFile(await handle.getFile(),handle);

@@ -8,7 +8,7 @@ const root=path.resolve(__dirname,'..');
 (async()=>{
  const server=http.createServer((req,res)=>{
   const name=req.url==='/'?'index.html':req.url.slice(1);
-  if(!['canvas-recovery.js','text-highlights.js','index.html','app.js','styles.css','favicon.svg'].includes(name)){res.writeHead(404).end();return}
+  if(!['canvas-recovery.js','text-highlights.js','index.html','markmap-layouts.js','app.js','styles.css','favicon.svg'].includes(name)){res.writeHead(404).end();return}
   let body=fs.readFileSync(path.join(root,name),'utf8');
   if(name==='app.js')body=body.replace(/\}\)\(\);\s*$/, 'window.__test={state,zoomPrecise,worldPoint,moveTo,layoutCards,setCameraImmediate,interruptCamera};})();');
   res.setHeader('Content-Type',name.endsWith('.js')?'text/javascript':name.endsWith('.css')?'text/css':'text/html');res.end(body);
@@ -210,7 +210,7 @@ const root=path.resolve(__dirname,'..');
   assert.equal(await page.locator('#globalSettings').evaluate(el=>el.hidden),true);
   assert.ok(await page.locator('#settings').evaluate(el=>el===document.activeElement));
   await page.locator('#help').click();
-  assert.equal(await page.locator('.help-group').count(),6,'All shortcut categories remain available');
+  assert.equal(await page.locator('.help-group').count(),7,'All shortcut categories, including Markmap controls, remain available');
   assert.equal(await page.locator('.help-group[open]').count(),1,'Help opens with only reading shortcuts expanded');
   const navigationHelp=page.locator('.help-group').filter({has:page.locator('summary', {hasText:'Canvas navigation'})});
   await navigationHelp.locator('summary').click();

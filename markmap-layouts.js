@@ -1,0 +1,90 @@
+/* Layout adapter for the pinned original Markmap 0.18.12 renderer.
+   Runs during renderData only; camera movement never invokes it. */
+(()=>{
+ 'use strict';
+ function arrange(map,layout){
+  const root=map.state.data;if(!root)return;
+  if(layout==='tree'){
+   const clear=node=>{node.state.mapSide=0;if(!node.payload?.fold)for(const child of node.children||[])clear(child)};clear(root);return;
+  }
+  const nodes=[],children=new Map(),sizes=new Map(),gap=map.options.spacingHorizontal||82,sibling=map.options.spacingVertical||15;
+  const measure=node=>{
+   nodes.push(node);const list=node.payload?.fold?[]:node.children||[];children.set(node,list);
+   const childSizes=list.map(measure),r=node.state.rect;
+   const size=layout==='org-chart'?Math.max(r.width,childSizes.reduce((a,b)=>a+b,0)+Math.max(0,list.length-1)*24):Math.max(r.height,childSizes.reduce((a,b)=>a+b,0)+Math.max(0,list.length-1)*sibling);
+   sizes.set(node,size);return size;
+  };
+  measure(root);
+  if(layout==='two-sided'){
+   const sides=[[],[]],heights=[0,0];
+   for(const child of children.get(root)){const side=heights[0]<=heights[1]?0:1;sides[side].push(child);heights[side]+=sizes.get(child)+(sides[side].length>1?sibling:0)}
+   const r=root.state.rect;r.x=-r.width/2;r.y=-r.height/2;root.state.mapSide=0;
+   const place=(node,boundary,center,side)=>{
+    const rect=node.state.rect;rect.x=side===1?boundary:boundary-rect.width;rect.y=center-rect.height/2;node.state.mapSide=side;
+    const list=children.get(node),height=list.reduce((sum,child)=>sum+sizes.get(child),0)+Math.max(0,list.length-1)*sibling;
+    let top=center-height/2;
+    for(const child of list){const h=sizes.get(child);place(child,side===1?rect.x+rect.width+gap:rect.x-gap,top+h/2,side);top+=h+sibling}
+   };
+   sides.forEach((list,index)=>{const side=index===0?1:-1;let top=-heights[index]/2;
+    for(const child of list){const h=sizes.get(child);place(child,side===1?r.x+r.width+gap:r.x-gap,top+h/2,side);top+=h+sibling}
+   });
+  }else{
+   const heights=[],tops=[0];
+   const depth=(node,level)=>{heights[level]=Math.max(heights[level]||0,node.state.rect.height);for(const child of children.get(node))depth(child,level+1)};
+   depth(root,0);for(let i=1;i<heights.length;i++)tops[i]=tops[i-1]+heights[i-1]+gap;
+   const place=(node,center,level)=>{
+    const rect=node.state.rect;rect.x=center-rect.width/2;rect.y=tops[level];node.state.mapSide=0;
+    const list=children.get(node),width=list.reduce((sum,child)=>sum+sizes.get(child),0)+Math.max(0,list.length-1)*24;
+    let left=center-width/2;for(const child of list){const w=sizes.get(child);place(child,left+w/2,level+1);left+=w+24}
+   };
+   place(root,0,0);
+  }
+  map.state.rect={x1:Math.min(...nodes.map(n=>n.state.rect.x))-8,y1:Math.min(...nodes.map(n=>n.state.rect.y))-8,
+   x2:Math.max(...nodes.map(n=>n.state.rect.x+n.state.rect.width))+8,y2:Math.max(...nodes.map(n=>n.state.rect.y+n.state.rect.height))+8};
+ }
+ function connect(map,layout,style){
+  const centered=style==='minimal'||style==='cards';
+  if(layout==='tree'&&!centered)return;
+  // Native scrollHeight rounds fractional label heights. Reserve one paint
+  // pixel so the Cards inset border fits, without changing branch geometry.
+  if(style==='cards')map.g.selectAll('.markmap-node .markmap-foreign').attr('height',node=>node.state.rect.height+1);
+  const visible=new Set();
+  const visit=node=>{visible.add(node);if(!node.payload?.fold)for(const child of node.children||[])visit(child)};visit(map.state.data);
+  map.g.selectAll('path.markmap-link').filter(edge=>!visible.has(edge.source)||!visible.has(edge.target)).interrupt().remove();
+  const lineWidth=node=>typeof map.options.lineWidth==='function'?map.options.lineWidth(node):1.5;
+  map.g.selectAll('path.markmap-link').interrupt().attr('stroke',edge=>map.options.color(edge.target)).attr('stroke-width',edge=>lineWidth(edge.target)).attr('d',edge=>{
+   const a=edge.source.state.rect,b=edge.target.state.rect;
+   if(layout==='org-chart'){
+    const x1=a.x+a.width/2,y1=a.y+a.height+(centered?0:lineWidth(edge.source)/2),x2=b.x+b.width/2,y2=b.y,middle=(y1+y2)/2;
+    return `M${x1},${y1}V${middle}H${x2}V${y2}`;
+   }
+   const left=edge.target.state.mapSide===-1,x1=left?a.x:a.x+a.width,x2=left?b.x+b.width:b.x;
+   const y1=a.y+(centered?a.height/2:a.height+lineWidth(edge.source)/2),y2=b.y+(centered?b.height/2:b.height+lineWidth(edge.target)/2),middle=(x1+x2)/2;
+   return `M${x1},${y1}C${middle},${y1} ${middle},${y2} ${x2},${y2}`;
+  });
+  map.g.selectAll('.markmap-node circle').attr('cx',node=>layout==='org-chart'?node.state.rect.width/2:node.state.mapSide===-1?0:node.state.rect.width)
+   .attr('cy',node=>centered&&layout!=='org-chart'?node.state.rect.height/2:node.state.rect.height+(centered?0:lineWidth(node)/2));
+ }
+ function install(map,settings){
+  if(!map._relayout||!map.renderData)return;
+  const relayout=map._relayout,render=map.renderData,transition=map.transition;
+  let pendingPaint=null,scheduled=Promise.resolve();
+  if(transition)map.transition=function(...args){
+   const next=transition.apply(this,args);if(pendingPaint)pendingPaint.push(next.end().catch(()=>{}));return next;
+  };
+  map._relayout=function(...args){const result=relayout.apply(this,args);arrange(this,settings().layout||'tree');return result};
+  map.renderData=function(...args){
+   // Serialize native label measurement, while allowing newer renders to
+   // interrupt older transitions rather than waiting for their animations.
+   const drawing=scheduled.then(async()=>{
+    const paints=[];pendingPaint=paints;let result;
+    try{result=await render.apply(this,args)}finally{pendingPaint=null}
+    const config=settings();connect(this,config.layout||'tree',config.style||'classic');return {result,paints};
+   });
+   scheduled=drawing.then(()=>{},()=>{});
+   const operation=drawing.then(async({result,paints})=>{await Promise.all(paints);return result});
+   this.renderReady=operation;return operation;
+  };
+ }
+ window.ConceptMarkmapLayouts={install};
+})();

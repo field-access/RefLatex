@@ -4,7 +4,7 @@ const root=path.resolve(__dirname,'..');
 (async()=>{
  const server=http.createServer((req,res)=>{
   const name=req.url==='/'?'index.html':req.url.slice(1);
-  if(!['canvas-recovery.js','text-highlights.js','index.html','app.js','styles.css'].includes(name)){res.writeHead(404).end();return}
+  if(!['canvas-recovery.js','text-highlights.js','index.html','markmap-layouts.js','app.js','styles.css'].includes(name)){res.writeHead(404).end();return}
   let body=fs.readFileSync(path.join(root,name),'utf8');
   if(name==='app.js')body=body.replace(/\}\)\(\);\s*$/,'window.__content={state,importMarkdownFiles,markmapOptions,snapshot,restore,undo,renderCardIndex,showTextHighlighter,canvasPayload,resizeSelectedWidth,setCameraImmediate,focusViewport,editNote,closeEditor,makeNote,makeMap,select,focusSelected,layoutCards,updateCardHeading,deleteNote,openMapTab,openCardTab,wrapCodeLines,enableMapCameraFrames,enableMapLineWeights,enablePenMapWheel,ensureFontLoaded};})();');
   res.setHeader('Content-Type',name.endsWith('.js')?'text/javascript':name.endsWith('.css')?'text/css':'text/html');res.end(body);
@@ -630,6 +630,41 @@ const latex = "\\(\\frac{a-b}{c}\\)";`;
   assert.equal(await page.evaluate(()=>__content.state.selected.width),300);
   await page.waitForFunction(()=>!__content.state.raf);
   await page.evaluate(id=>__content.deleteNote(__content.state.notes.find(n=>n.id===id)),narrowId);
+  const widthReadingId=await page.evaluate(()=>{
+   const md='# Width reading context\n\n'+Array.from({length:80},(_,i)=>`Paragraph ${i}: `+'A long explanation stays readable while changing the width of this card. '.repeat(8)).join('\n\n');
+   const n=__content.makeNote(md,0,0,600,false);__content.select(n);__content.layoutCards();
+   __content.state.overviewActive=false;__content.state.spaceFocusStep=2;__content.setCameraImmediate(0,0,.9);
+   const view=__content.focusViewport(),paragraph=n.el.querySelectorAll('p')[40],r=paragraph.getBoundingClientRect();
+   __content.setCameraImmediate(view.left+view.width/2-(n.x+n.width/2)*.9,__content.state.y+view.top+view.height/2-r.top-12,.9);
+   document.activeElement?.blur();return n.id;
+  });
+  const saveWidthAnchor=()=>page.evaluate(()=>{
+   const n=__content.state.selected,body=n.el.querySelector('.cardbody'),view=__content.focusViewport(),rect=body.getBoundingClientRect();
+   const x=(Math.max(view.left,rect.left)+Math.min(view.left+view.width,rect.right))/2;
+   const y=(Math.max(view.top,rect.top)+Math.min(view.top+view.height,rect.bottom))/2;
+   window.__widthAnchor=document.caretRangeFromPoint(x,y);
+   const r=__widthAnchor.getBoundingClientRect();
+   return {y:r.top,scale:__content.state.scale,markdown:n.md,width:n.width};
+  });
+  for(const key of [']','[',']']){
+   const before=await saveWidthAnchor();
+   await page.keyboard.press(key);
+   await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+   const after=await page.evaluate(()=>({y:__widthAnchor.getBoundingClientRect().top,scale:__content.state.scale,markdown:__content.state.selected.md,width:__content.state.selected.width}));
+   assert.ok(Math.abs(after.y-before.y)<1,'Width shortcut preserves the visible text through Markdown reflow');
+   assert.equal(after.scale,before.scale,'Width shortcut retains reading zoom');assert.equal(after.markdown,before.markdown);
+   assert.equal(after.width,before.width+(key===']'?40:-40));
+  }
+  await page.evaluate(()=>{
+   const n=__content.state.selected,body=n.el.querySelector('.cardbody');body.style.maxHeight='300px';body.style.overflow='auto';body.scrollTop=900;
+   const view=__content.focusViewport();__content.setCameraImmediate(view.left+view.width/2-(n.x+n.width/2)*.9,view.top+view.height/2-(n.y+n.el.offsetHeight/2)*.9,.9);
+  });
+  const scrolledBefore=await saveWidthAnchor();
+  await page.keyboard.press('[');
+  await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+  const scrolledAfter=await page.evaluate(()=>({y:__widthAnchor.getBoundingClientRect().top,scroll:__content.state.selected.el.querySelector('.cardbody').scrollTop}));
+  assert.ok(Math.abs(scrolledAfter.y-scrolledBefore.y)<1,'Internally scrolled cards retain their visible text');assert.ok(scrolledAfter.scroll>500,'Resizing does not reset internal scrolling to the top');
+  await page.evaluate(id=>__content.deleteNote(__content.state.notes.find(n=>n.id===id)),widthReadingId);
   const searchCards=await page.evaluate(()=>[
    __content.makeNote('# Astronomy\nOrbit and stars',0,0,600,false,null,'sans','100','default').id,
    __content.makeNote('# Biology\nCells and tissues',700,0,600,false).id
@@ -801,6 +836,22 @@ const latex = "\\(\\frac{a-b}{c}\\)";`;
    assert.ok(Math.max(...board.map(row=>row.count))-Math.min(...board.map(row=>row.count))<=1,'Cards are distributed evenly');
    assert.ok(board.every(row=>Math.abs(row.center)<.01&&!row.overlap),'Rows stay centered and separated');
   }
+  const hierarchyId=await page.evaluate(async()=>{
+   for(let i=0;i<26;i++)__content.makeNote('# Index filler '+i,0,0,600,false);
+   const n=__content.makeNote('# Expanded hierarchy\n'+Array.from({length:12},(_,i)=>'\n## Subtopic '+i).join(''),0,0,600,false);
+   for(let i=0;i<14;i++)__content.makeNote('# Following card '+i,0,0,600,false);
+   __content.renderCardIndex();await new Promise(requestAnimationFrame);
+   const list=document.querySelector('#indexEntries'),entry=list.querySelector('[data-index-card-id="'+n.id+'"]');
+   list.scrollTop=entry.offsetTop-list.clientHeight+60;return n.id;
+  });
+  const cameraBeforeExpand=await page.evaluate(()=>({x:__content.state.x,y:__content.state.y,scale:__content.state.scale}));
+  await page.locator(`[data-index-card-id="${hierarchyId}"] .index-expand`).click();
+  await page.waitForFunction(id=>{
+   const list=document.querySelector('#indexEntries'),entry=list.querySelector('[data-index-card-id="'+id+'"]'),a=list.getBoundingClientRect(),b=entry.getBoundingClientRect();
+   return Math.abs(b.top-a.top-8)<2&&b.bottom<=a.bottom;
+  },hierarchyId);
+  assert.deepEqual(await page.evaluate(()=>({x:__content.state.x,y:__content.state.y,scale:__content.state.scale})),cameraBeforeExpand,'Unfolding an index card reveals its hierarchy without moving the canvas');
+  await page.evaluate(()=>{for(const n of [...__content.state.notes])__content.deleteNote(n)});
   const topicId=await page.evaluate(()=>__content.makeNote('# Topics\n\n## First\n\nText\n\n### Repeated\n\nText\n\n## Repeated\n\n```text\n## Not a topic\n```',0,0,600,false).id);
   const expand=page.getByRole('button',{name:'Subtopics: Topics',exact:true});
   await expand.click();
@@ -856,10 +907,11 @@ const latex = "\\(\\frac{a-b}{c}\\)";`;
     return {top:r.top,bottom:innerHeight-r.bottom,left:r.left,indexRight:document.querySelector('#cardIndex').getBoundingClientRect().right,right:r.right,trayLeft:document.querySelector('.toolbar').getBoundingClientRect().left};
    },frameId);
    assert.ok(Math.abs(frame.top-frame.bottom)<1.1,`${type} vertical fit is balanced: ${JSON.stringify(frame)}`);
-   assert.ok(frame.top>=23.9&&frame.left>=frame.indexRight+23.9&&frame.right<=frame.trayLeft-23.9,`${type} fits between panels: ${JSON.stringify(frame)}`);
+   const margin=type==='map'?7.9:23.9;
+   assert.ok(frame.top>=margin&&frame.left>=(type==='map'?margin:frame.indexRight+margin)&&frame.right<=frame.trayLeft-margin,`${type} uses its focus area: ${JSON.stringify(frame)}`);
    if(type==='map'){
     const fitted=await page.evaluate(id=>{
-     const n=__content.state.notes.find(n=>n.id===id),r=n.el.getBoundingClientRect(),v=__content.focusViewport();
+     const n=__content.state.notes.find(n=>n.id===id),r=n.el.getBoundingClientRect(),v=__content.focusViewport(n);
      return {width:r.width,height:r.height,view:v};
     },frameId);
     assert.ok(Math.abs(fitted.width-fitted.view.width)<1.1&&Math.abs(fitted.height-fitted.view.height)<1.1,'Focused map fills both viewport dimensions');
@@ -869,16 +921,16 @@ const latex = "\\(\\frac{a-b}{c}\\)";`;
       __content.select(__content.state.notes.find(n=>n.id===id));await __content.focusSelected('readable');
      },{id:frameId,width:indexWidth});
      const refitted=await page.evaluate(id=>{
-      const r=__content.state.notes.find(n=>n.id===id).el.getBoundingClientRect(),v=__content.focusViewport();
+      const n=__content.state.notes.find(n=>n.id===id),r=n.el.getBoundingClientRect(),v=__content.focusViewport(n);
       return {left:r.left,top:r.top,width:r.width,height:r.height,view:v,step:__content.state.spaceFocusStep};
      },frameId);
      assert.equal(refitted.step,1,'Map reading focus uses the fit action');
-     assert.ok(Math.abs(refitted.left-refitted.view.left)<1.1&&Math.abs(refitted.top-refitted.view.top)<1.1&&Math.abs(refitted.width-refitted.view.width)<1.1&&Math.abs(refitted.height-refitted.view.height)<1.1,'Map refits when the index changes width');
+     assert.ok(Math.abs(refitted.left-refitted.view.left)<1.1&&Math.abs(refitted.top-refitted.view.top)<1.1&&Math.abs(refitted.width-refitted.view.width)<1.1&&Math.abs(refitted.height-refitted.view.height)<1.1,'Floating index width does not reduce the map focus area');
     }
     await page.setViewportSize({width:2200,height:1200});
     await page.evaluate(async()=>__content.focusSelected());
     const wideFit=await page.evaluate(()=>{
-     const n=__content.state.selected,r=n.el.getBoundingClientRect(),v=__content.focusViewport();
+     const n=__content.state.selected,r=n.el.getBoundingClientRect(),v=__content.focusViewport(n);
      return {width:r.width,height:r.height,view:v,cardWidth:n.mapWidth,cardHeight:n.mapHeight};
     });
     assert.ok(wideFit.cardWidth<=1600&&wideFit.cardHeight<=1200,'Focused map respects card size limits');
@@ -889,7 +941,7 @@ const latex = "\\(\\frac{a-b}{c}\\)";`;
      const n=__content.state.notes.find(n=>n.id===id),bar=n.el.querySelector('.cardbar'),body=n.el.querySelector('.cardbody');
      return {height:bar.offsetHeight,body:body.offsetHeight,card:n.el.clientHeight};
     },frameId);
-    assert.equal(header.height,56,'Selected map header stays compact');
+    assert.equal(header.height,44,'Selected map header uses a compact two-row layout');
     assert.equal(await page.evaluate(id=>__content.state.notes.find(n=>n.id===id).size,frameId),'80','New maps default to 80%');
     assert.ok(Math.abs(header.body+header.height-header.card)<=1,'Map body fills space below compact header');
    }
@@ -902,7 +954,7 @@ const latex = "\\(\\frac{a-b}{c}\\)";`;
    },frameId);
    assert.equal(widened.width,previousWidth+40,`${type} keeps shortcut width after refocusing`);
    assert.equal(widened.mode,1,'Shortcut preserves fit view');
-   assert.ok(Math.abs(widened.top-widened.bottom)<1.1&&widened.left>=widened.indexRight+23.9&&widened.right<=widened.trayLeft-23.9,`${type} stays fitted after width change`);
+   assert.ok(Math.abs(widened.top-widened.bottom)<1.1&&widened.left>=(type==='map'?margin:widened.indexRight+margin)&&widened.right<=widened.trayLeft-margin,`${type} stays fitted after width change`);
    if(type==='map')await page.evaluate(id=>__content.deleteNote(__content.state.notes.find(n=>n.id===id)),frameId);
   }
   const reorderIds=await page.evaluate(()=>['Second card','Third card'].map(title=>__content.makeNote('# '+title,0,0,600,false).id));
@@ -948,11 +1000,15 @@ const latex = "\\(\\frac{a-b}{c}\\)";`;
   assert.equal(await page.evaluate(()=>__content.state.selected.id),result.id);
   assert.equal(await page.evaluate(()=>__content.state.spaceFocusStep),2);
   await page.keyboard.press('b');
-  assert.ok(await page.locator('#cardIndex').isHidden());
+  assert.ok(await page.locator('#cardIndex').isVisible(),'Tray toggle keeps the index independent');
   assert.ok(await page.locator('#toolbar').isHidden());
   assert.ok(await page.locator('.zoom').isHidden());
   await page.keyboard.press('b');
   assert.ok(await page.locator('#cardIndex').isVisible());
+  await page.locator('#closeIndex').click();
+  await page.keyboard.press('b');await page.keyboard.press('b');
+  assert.ok(await page.locator('#cardIndex').isHidden(),'Showing controls does not reopen the closed index');
+  await page.locator('#toggleIndex').click();
   await page.evaluate(()=>{const n=__content.state.notes[0];n.md='# Renamed';__content.updateCardHeading(n)});
   await page.waitForFunction(()=>document.querySelector('#indexEntries button[data-card-id] span').textContent==='Renamed');
   for(const [md,title] of [

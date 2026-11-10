@@ -149,7 +149,7 @@
     <div><kbd>↑ / ↓</kbd><span>Scroll the canvas vertically</span></div>
     <div><kbd>Ctrl/⌘ + ← / →</kbd><span>Scroll the canvas horizontally</span></div>
     <div><kbd>Page Up / Down</kbd><span>Scroll one page in the card, or the canvas</span></div>
-    <div><kbd>B</kbd><span>Show / hide the toolbar and index</span></div>
+    <div><kbd>B</kbd><span>Show / hide the navigation tray</span></div>
     <div><kbd>Tab</kbd><span>Open / close the index when on the canvas</span></div>
     <div><kbd>F</kbd><span>Toggle fullscreen; Ctrl/⌘ + Shift + F also works</span></div>
    </div></details>
@@ -169,11 +169,19 @@
     <div><kbd>Ctrl/⌘ + D</kbd><span>Duplicate the selected card</span></div>
     <div><kbd>Delete</kbd><span>Delete the selected card</span></div>
    </div></details>
+   <details class="help-group"><summary>Markmap controls</summary><div class="help-rows">
+    <div><kbd>Alt + L</kbd><span>Next layout: tree, two-sided, org chart</span></div>
+    <div><kbd>Alt + ↑ / ↓</kbd><span>Collapse / expand all branches</span></div>
+    <div><kbd>Ctrl + Alt + M</kbd><span>Next node theme: classic, cards, minimal</span></div>
+    <div><kbd>Alt + 0–6</kbd><span>Show branches through a level; 0 shows only the root</span></div>
+    <div><kbd>Alt + [ / ]</kbd><span>Narrow / widen labels by 20 px</span></div>
+    <div><kbd>K</kbd><span>Switch Markdown / Markmap and restore each view's position</span></div>
+   </div></details>
    <details class="help-group"><summary>Appearance and highlights</summary><div class="help-rows">
     <div><kbd>Ctrl/⌘ + ,</kbd><span>Open / close Global settings</span></div>
     <div><kbd>1–9</kbd><span>Text size: 50, 60, 70, 80, 90, 100, 110, 125, 140%</span></div>
     <div><kbd>0</kbd><span>160% text size; 4 restores the default 80%</span></div>
-    <div><kbd>[ / ]</kbd><span>Decrease / increase card width and refocus it</span></div>
+    <div><kbd>[ / ]</kbd><span>Decrease / increase card width; keep your reading position</span></div>
     <div><kbd>V / Shift + V</kbd><span>Next / previous card font</span></div>
     <div><kbd>Shift + C</kbd><span>Next card color preset</span></div>
     <div><kbd>Ctrl/⌘ + Shift + H</kbd><span>Reopen the palette for selected text; selection also opens it</span></div>
@@ -224,9 +232,10 @@
  <button id="copy"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="12" height="13" rx="2"/><path d="M16 8V5a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h2"/></svg><span>Copy Markdown</span></button><button id="remove"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M10 11v6m4-6v6M6 7l1 14h10l1-14M9 7V4h6v3"/></svg><span>Delete</span></button>
 </div>
 
-<script src="canvas-files.js?v=7" defer></script>
+<script src="canvas-files.js?v=8" defer></script>
 <script src="canvas-recovery.js" defer></script>
 <script src="text-highlights.js"></script>
+<script src="markmap-layouts.js" defer></script>
 <script src="app.js" defer></script>
 <script src="village.js?v=9" defer></script>
 </body>

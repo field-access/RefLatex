@@ -1,6 +1,7 @@
 /* Keep recent canvases for opening; saving is a direct JSON download in app.js. */
 window.createCanvasFileManager=options=>{
  const menu=document.getElementById('canvasOpenMenu'),trigger=document.getElementById('openCanvas');
+ const menuHome=menu.parentElement;
  let records=[],active=null;
  const db=new Promise(resolve=>{
   try{
@@ -28,8 +29,19 @@ window.createCanvasFileManager=options=>{
    button.onclick=()=>openRecent(record);recent.append(button);
   }
  }
- function closeMenu(){menu.hidden=true;trigger.setAttribute('aria-expanded','false')}
- function toggleOpenMenu(){const visible=menu.hidden;menu.hidden=!visible;trigger.setAttribute('aria-expanded',String(visible));render();if(visible)document.getElementById('newBlankCanvas').focus()}
+ function closeMenu(){
+  menu.hidden=true;trigger.setAttribute('aria-expanded','false');
+  if(menu.parentElement!==menuHome)menuHome.append(menu);
+  menu.classList.remove('canvas-open-menu-floating');
+ }
+ function toggleOpenMenu(){
+  if(!menu.hidden){closeMenu();return}
+  // A keyboard-opened menu must remain visible outside the hidden tray.
+  if(document.body.classList.contains('toolbar-hidden')){
+   document.body.append(menu);menu.classList.add('canvas-open-menu-floating');
+  }
+  menu.hidden=false;trigger.setAttribute('aria-expanded','true');render();document.getElementById('newBlankCanvas').focus();
+ }
  async function remember(handle,name,reconnect=null){
   let record;
   if(handle)for(const candidate of records){if(candidate.handle&&await candidate.handle.isSameEntry(handle)){record=candidate;break}}
@@ -84,7 +96,7 @@ window.createCanvasFileManager=options=>{
  document.getElementById('openCanvasFile').onclick=()=>open();
  document.getElementById('newBlankCanvas').onclick=newCanvas;
  document.getElementById('importMarkdownFiles').onclick=()=>{closeMenu();document.getElementById('markdownFiles').click()};
- document.addEventListener('click',event=>{if(!event.target.closest('.canvas-open-picker'))closeMenu()});
+ document.addEventListener('click',event=>{if(!menu.contains(event.target)&&!menuHome.contains(event.target))closeMenu()});
  menu.addEventListener('keydown',event=>{
   if(event.key==='Escape'){event.preventDefault();event.stopPropagation();closeMenu();trigger.focus()}
   if(event.key==='ArrowDown'||event.key==='ArrowUp'){
