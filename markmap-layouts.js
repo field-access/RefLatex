@@ -11,7 +11,7 @@
   const measure=node=>{
    nodes.push(node);const list=node.payload?.fold?[]:node.children||[];children.set(node,list);
    const childSizes=list.map(measure),r=node.state.rect;
-   const size=layout==='org-chart'?Math.max(r.width,childSizes.reduce((a,b)=>a+b,0)+Math.max(0,list.length-1)*24):Math.max(r.height,childSizes.reduce((a,b)=>a+b,0)+Math.max(0,list.length-1)*sibling);
+   const size=layout==='org-chart'?Math.max(r.width,childSizes.reduce((a,b)=>a+b,0)+Math.max(0,list.length-1)*sibling):Math.max(r.height,childSizes.reduce((a,b)=>a+b,0)+Math.max(0,list.length-1)*sibling);
    sizes.set(node,size);return size;
   };
   measure(root);
@@ -34,13 +34,16 @@
    depth(root,0);for(let i=1;i<heights.length;i++)tops[i]=tops[i-1]+heights[i-1]+gap;
    const place=(node,center,level)=>{
     const rect=node.state.rect;rect.x=center-rect.width/2;rect.y=tops[level];node.state.mapSide=0;
-    const list=children.get(node),width=list.reduce((sum,child)=>sum+sizes.get(child),0)+Math.max(0,list.length-1)*24;
-    let left=center-width/2;for(const child of list){const w=sizes.get(child);place(child,left+w/2,level+1);left+=w+24}
+    const list=children.get(node),width=list.reduce((sum,child)=>sum+sizes.get(child),0)+Math.max(0,list.length-1)*sibling;
+    let left=center-width/2;for(const child of list){const w=sizes.get(child);place(child,left+w/2,level+1);left+=w+sibling}
    };
    place(root,0,0);
   }
-  map.state.rect={x1:Math.min(...nodes.map(n=>n.state.rect.x))-8,y1:Math.min(...nodes.map(n=>n.state.rect.y))-8,
-   x2:Math.max(...nodes.map(n=>n.state.rect.x+n.state.rect.width))+8,y2:Math.max(...nodes.map(n=>n.state.rect.y+n.state.rect.height))+8};
+  // The Org chart connectors and rounded foreignObject labels extend beyond
+  // the measured node rectangles; reserve enough room for the rightmost edge.
+  const boundsPadding=layout==='org-chart'?48:8;
+  map.state.rect={x1:Math.min(...nodes.map(n=>n.state.rect.x))-boundsPadding,y1:Math.min(...nodes.map(n=>n.state.rect.y))-boundsPadding,
+   x2:Math.max(...nodes.map(n=>n.state.rect.x+n.state.rect.width))+boundsPadding,y2:Math.max(...nodes.map(n=>n.state.rect.y+n.state.rect.height))+boundsPadding};
  }
  function connect(map,layout,style){
   const centered=style==='minimal'||style==='cards';

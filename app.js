@@ -10,8 +10,11 @@ const recovery=window.createCanvasRecovery();
 window.conceptcardsRecovery=recovery;
 document.body.inert=true;
 let savedCanvasContent='';
+let canvasDocumentName='';
 const MAX_SCALE=8;
 const navigation={wheel:1,scroll:1,pinch:1,drag:1,step:1.2};
+let customBackgroundColor="#d9d6cf";
+try{const savedBackgroundColor=localStorage.getItem("reflatex-background-color");if(/^#[\da-f]{6}$/i.test(savedBackgroundColor||""))customBackgroundColor=savedBackgroundColor}catch{}
 try{
  const saved=JSON.parse(localStorage.getItem("reflatex-navigation")||"{}");
  for(const key of ["wheel","scroll","drag"])if(Number.isFinite(saved[key]))navigation[key]=saved[key]>1.5?1:Math.max(.5,saved[key]);
@@ -85,7 +88,7 @@ function updateOverviewRendering(){
    world.dataset.overviewRender='false';
   }
  }
- if(next!==overviewRendering){overviewRendering=next;world.dataset.bitmapCache=String(next);if(next)world.style.willChange='transform'}
+ if(next!==overviewRendering){overviewRendering=next;world.dataset.bitmapCache=String(next);world.style.willChange=next?'transform':'auto'}
 }
 if(window.marked?.setOptions) marked.setOptions({gfm:true,breaks:true});
 
@@ -99,6 +102,66 @@ const state={
 };
 const readingSession={cards:new Map(),rows:[]};
 const cardVisits=new Set();
+const readingProgress=$('#readingProgress'),readingProgressThumb=readingProgress.querySelector('.reading-progress-thumb'),readingProgressMarks=readingProgress.querySelector('.reading-progress-marks');
+let readingProgressPointer=null;
+function setReadingProgress(fraction){
+ const n=state.selected;if(!n)return;
+ if(n.type==='map')return;
+ const scale=state.scale,viewHeight=Math.max(1,innerHeight-48),cardHeight=n.el.offsetHeight*scale,range=cardHeight-viewHeight;
+ if(range<=0)return;
+ const y=24-n.y*scale-Math.max(0,Math.min(1,fraction))*range;
+ queueCamera(state.x,y,scale);
+}
+function updateReadingProgress(){
+ const n=state.selected;
+ if(!n||n.type==='map'||state.overviewActive||state.spaceFocusStep!==2){readingProgress.hidden=true;return}
+ const viewTop=24,viewHeight=Math.max(1,innerHeight-48),scale=state.scale;
+ const cardWidth=n.el.offsetWidth,cardHeight=n.el.offsetHeight*scale;
+ if(cardHeight<=viewHeight+36){readingProgress.hidden=true;return}
+ readingProgress.hidden=false;
+ const trackHeight=viewHeight,thumbHeight=Math.min(trackHeight,Math.max(28,trackHeight*viewHeight/cardHeight));
+ const cardTop=state.y+n.y*scale,range=cardHeight-viewHeight;
+ const progress=Math.max(0,Math.min(1,(viewTop-cardTop)/range));
+ const right=Math.max(8,Math.min(innerWidth-18,state.x+(n.x+n.el.offsetWidth)*scale+2));
+ readingProgress.style.left=`${right}px`;readingProgress.style.top=`${viewTop}px`;readingProgress.style.height=`${trackHeight}px`;
+ readingProgressThumb.style.height=`${thumbHeight}px`;readingProgressThumb.style.top=`${progress*(trackHeight-thumbHeight)}px`;
+ const value=Math.round(progress*100);
+ readingProgress.setAttribute('aria-label','Reading position in current card');
+ readingProgress.setAttribute('aria-valuemin','0');readingProgress.setAttribute('aria-valuemax','100');
+ if(readingProgress.getAttribute('aria-valuenow')!==String(value)){
+  readingProgress.setAttribute('aria-valuenow',String(value));
+  readingProgress.setAttribute('aria-valuetext',`Reading position ${value}%`);
+ }
+ const geometry=`${n.id}:${cardWidth}:${n.el.offsetHeight}:${n.size}:${n.font}`;
+ if(readingProgress.dataset.geometry!==geometry){
+  readingProgress.dataset.geometry=geometry;readingProgressMarks.replaceChildren();
+  const cardRect=n.el.getBoundingClientRect(),body=n.el.querySelector('.cardbody');
+  for(const element of body.querySelectorAll('h1,h2,h3,h4,h5,h6,pre')){
+   const rect=element.getBoundingClientRect(),mark=document.createElement('span');
+   mark.className=element.matches('pre')?'reading-progress-mark code':'reading-progress-mark';
+   mark.style.top=`${Math.max(0,Math.min(100,(rect.top-cardRect.top)/cardRect.height*100))}%`;readingProgressMarks.append(mark);
+  }
+ }
+}
+function readingProgressAt(clientY){
+ const track=readingProgress.getBoundingClientRect(),thumbHeight=readingProgressThumb.offsetHeight;
+ setReadingProgress((clientY-track.top-thumbHeight/2)/Math.max(1,track.height-thumbHeight));
+}
+readingProgress.addEventListener('pointerdown',event=>{
+ if(event.button!==0)return;event.preventDefault();readingProgressPointer=event.pointerId;
+ try{readingProgress.setPointerCapture(event.pointerId)}catch{}readingProgressAt(event.clientY);
+});
+window.addEventListener('pointermove',event=>{
+ if(readingProgressPointer!==event.pointerId)return;event.preventDefault();readingProgressAt(event.clientY);
+},{passive:false});
+window.addEventListener('pointerup',event=>{if(readingProgressPointer===event.pointerId)readingProgressPointer=null});
+window.addEventListener('pointercancel',event=>{if(readingProgressPointer===event.pointerId)readingProgressPointer=null});
+readingProgress.addEventListener('keydown',event=>{
+ if(!['ArrowUp','ArrowDown','PageUp','PageDown','Home','End'].includes(event.key))return;
+ event.preventDefault();event.stopPropagation();
+ const progress=Number(readingProgress.getAttribute('aria-valuenow'))/100;
+ setReadingProgress(event.key==='Home'?0:event.key==='End'?1:Math.max(0,Math.min(1,progress+(event.key==='ArrowUp'?-.02:event.key==='ArrowDown'?.02:event.key==='PageUp'?-.12:.12))));
+});
 function resetReadingSession(){readingSession.cards.clear();readingSession.rows=[];state.layoutMode='compact'}
 function restoreReadingSession(ids=[]){
  readingSession.cards.clear();readingSession.rows=[];
@@ -153,14 +216,33 @@ const MAP_COLORS=["default","purple","warm","ocean","forest","sunset","slate"];
 function validCardColor(color){return MAP_COLORS.includes(color)||/^#[0-9a-f]{6}$/i.test(color)}
 function cardColorValue(color){return /^#[0-9a-f]{6}$/i.test(color)?color:(MAP_PALETTES[color]||MAP_PALETTES.default)[0]}
 function cardPalette(color){return /^#[0-9a-f]{6}$/i.test(color)?[color,...[15,30,45,60].map(p=>`color-mix(in srgb, ${color}, white ${p}%)`)]:MAP_PALETTES[color]||MAP_PALETTES.default}
-function mapBranchPalette(color){
+let defaultMapThemePreference='default',mapBranchEffectPreference='balanced',defaultMapSpacing=28;
+try{const saved=localStorage.getItem('reflatex-map-theme');if(validCardColor(saved))defaultMapThemePreference=saved;const effect=localStorage.getItem('reflatex-map-branch-effect');if(['balanced','soft','vivid','mono'].includes(effect))mapBranchEffectPreference=effect;const spacing=Number(localStorage.getItem('reflatex-map-spacing'));if(Number.isFinite(spacing))defaultMapSpacing=Math.max(12,Math.min(72,spacing))}catch{}
+function mapBranchPalette(color,effect=mapBranchEffectPreference){
+ color=color||'default';
  const hex=cardColorValue(color),rgb=[1,3,5].map(offset=>parseInt(hex.slice(offset,offset+2),16)/255);
  const [r,g,b]=rgb,max=Math.max(...rgb),min=Math.min(...rgb),delta=max-min;
  let hue=240;
  if(delta){hue=max===r?60*((g-b)/delta%6):max===g?60*((b-r)/delta+2):60*((r-g)/delta+4);hue=(hue+360)%360}
- // A deterministic contrasting hue for each depth, shared by sibling nodes.
- // CSS adjusts brightness on theme changes without rebuilding any maps.
- return Array.from({length:12},(_,depth)=>`hsl(${Math.round((hue+depth*55)%360)} 38% var(--map-branch-lightness, 40%))`);
+ // Muted, closely related hues keep the default map calm while still making
+ // adjacent top-level branches easy to distinguish.
+ const offsets=effect==='mono'?[0,0,0,0,0,0,0,0]:[0,24,-24,48,-48,96,-96,168],depthLightness=[0,7,-4,11,3,14];
+ const saturation=effect==='soft'?20:effect==='vivid'?54:31;
+ return offsets.flatMap(offset=>depthLightness.map(lightness=>`hsl(${Math.round((hue+offset+360)%360)} ${saturation}% calc(var(--map-branch-lightness, 44%) + ${lightness}%))`));
+}
+function mapBranchIndex(node){
+ const path=node?.state?.path??node?.data?.state?.path;
+ const segments=Array.isArray(path)?path:typeof path==='string'?path.match(/\d+/g):null;
+ if(segments?.length>1)return Math.max(0,Number(segments[1])||0);
+ let branch=node;
+ while(branch?.parent?.parent)branch=branch.parent;
+ if(branch?.parent)return Math.max(0,branch.parent.children?.indexOf(branch)??0);
+ const id=node?.state?.id??node?.data?.state?.id;
+ return Number.isFinite(Number(id))?Math.abs(Number(id))%8:0;
+}
+function mapBranchColor(node,colors){
+ const branch=mapBranchIndex(node)%8,depth=Number(node?.state?.depth??node?.data?.state?.depth)||0;
+ return colors[branch*6+(Math.max(0,depth)%6)];
 }
 function customColorStyle(color){return /^#[0-9a-f]{6}$/i.test(color)?`--custom-card-color:${color};--card-accent:${color};--card-accent-dark:color-mix(in srgb,${color},white 35%);`:''}
 function applyCardColor(el,color){
@@ -176,20 +258,26 @@ function setColorPreset(select,color){
 }
 let cardColorDialog=null;
 function openCardColorPicker(n,anchor){
- cardColorDialog?.remove();closeCardMenu();
- const color=cardColorValue(n?.mapColor||$('#mapColor').value),panel=document.createElement('section');panel.className='card-color-dialog';panel.setAttribute('role','dialog');panel.setAttribute('aria-label','Custom card color');
+ cardColorDialog?.closePicker(false);closeCardMenu();
+ const originalColor=n?.mapColor,color=cardColorValue(originalColor||$('#mapColor').value),panel=document.createElement('section');panel.className='card-color-dialog';panel.setAttribute('role','dialog');panel.setAttribute('aria-label','Custom card color');
  panel.innerHTML='<header><b>Custom color</b><button type="button" aria-label="Close color picker">×</button></header><label>Pick a color<input type="color" aria-label="Choose custom color"></label><label>Hex color<input type="text" aria-label="Hex color" maxlength="7" spellcheck="false"></label><p role="status" hidden>Enter a six-digit hex color, such as #8b5cf6.</p><button type="button" class="color-apply">Apply color</button>';
  const wheel=panel.querySelector('input[type="color"]'),hex=panel.querySelector('input[type="text"]');wheel.value=hex.value=color;
- const close=()=>{panel.remove();if(cardColorDialog===panel)cardColorDialog=null;anchor?.focus({preventScroll:true})};
- wheel.oninput=()=>{hex.value=wheel.value};hex.oninput=()=>{if(/^#[0-9a-f]{6}$/i.test(hex.value))wheel.value=hex.value};
- const apply=()=>{const value=hex.value.trim().toLowerCase();if(!/^#[0-9a-f]{6}$/i.test(value)){panel.querySelector('p').hidden=false;return}if(n)setCardColorTheme(n,value);else{setColorPreset($('#mapColor'),value);$('#editorCardColor').value=value}close()};
+ let accepted=false;
+ const close=(restoreFocus=true)=>{
+  if(!accepted&&n&&n.previewMapColor){n.previewMapColor=null;paintCardColor(n,originalColor);if(n.type==='map')syncMapAppearance(n)}
+  panel.remove();if(cardColorDialog===panel)cardColorDialog=null;if(restoreFocus)anchor?.focus({preventScroll:true});
+ };
+ panel.closePicker=close;
+ wheel.oninput=()=>{hex.value=wheel.value;if(n)previewCardColorTheme(n,wheel.value)};
+ hex.oninput=()=>{if(/^#[0-9a-f]{6}$/i.test(hex.value)){wheel.value=hex.value;if(n)previewCardColorTheme(n,hex.value)}};
+ const apply=()=>{const value=hex.value.trim().toLowerCase();if(!/^#[0-9a-f]{6}$/i.test(value)){panel.querySelector('p').hidden=false;return}if(n)setCardColorTheme(n,value);else{setColorPreset($('#mapColor'),value);$('#editorCardColor').value=value}accepted=true;close()};
  panel.querySelector('.color-apply').onclick=apply;panel.querySelector('header button').onclick=close;
  panel.onkeydown=e=>{e.stopPropagation();if(e.key==='Escape'){e.preventDefault();close()}else if(e.key==='Enter'){e.preventDefault();apply()}};
  document.body.append(panel);cardColorDialog=panel;
  const box=anchor?.getBoundingClientRect(),left=box?.left??innerWidth/2-125,top=box?.bottom??innerHeight/2-100;
  panel.style.left=Math.max(8,Math.min(innerWidth-258,left))+'px';panel.style.top=Math.max(8,Math.min(innerHeight-panel.offsetHeight-8,top+6))+'px';hex.focus();hex.select();
 }
-document.addEventListener('pointerdown',e=>{if(cardColorDialog&&!cardColorDialog.contains(e.target)&&!e.target.closest('[data-card-color-button]')){cardColorDialog.remove();cardColorDialog=null}});
+document.addEventListener('pointerdown',e=>{if(cardColorDialog&&!cardColorDialog.contains(e.target)&&!e.target.closest('[data-card-color-button]'))cardColorDialog.closePicker(false)});
 function randomCardTheme(){return MAP_COLORS[1+Math.floor(Math.random()*(MAP_COLORS.length-1))]}
 const ICON_PATHS={
  flip:'<path d="M4 7h15m-4-4 4 4-4 4M20 17H5m4-4-4 4 4 4"/>',
@@ -198,7 +286,7 @@ const ICON_PATHS={
  pan:'<path d="M12 4v16M4 12h16m-11-5 3-3 3 3m-6 10 3 3 3-3M7 9l-3 3 3 3m10-6 3 3-3 3"/>',
  plus:'<path d="M12 5v14M5 12h14"/>',
  minus:'<path d="M5 12h14"/>',
- center:'<path d="M8 4H4v4m12-4h4v4M4 16v4h4m12-4v4h-4"/><rect x="8" y="8" width="8" height="8" rx="1"/>',
+ center:'<path d="M8 3H5a2 2 0 0 0-2 2v3m13-5h3a2 2 0 0 1 2 2v3M3 16v3a2 2 0 0 0 2 2h3m8 0h3a2 2 0 0 0 2-2v-3M9 9l-3-3m9 9 3 3m-9-3-3 3m9-9 3-3"/>',
  arrange:'<rect x="4" y="4" width="6" height="6" rx="1"/><rect x="14" y="4" width="6" height="6" rx="1"/><rect x="4" y="14" width="6" height="6" rx="1"/><rect x="14" y="14" width="6" height="6" rx="1"/>',
  background:'<rect x="4" y="4" width="16" height="16" rx="2"/><circle cx="9" cy="9" r="1.5"/><path d="m4 17 5-5 4 4 3-3 4 4"/>',
  moon:'<path d="M20 14.5A8 8 0 0 1 9.5 4 8 8 0 1 0 20 14.5Z"/>',
@@ -209,8 +297,17 @@ const ICON_PATHS={
  close:'<path d="m6 6 12 12M18 6 6 18"/>',
  map:'<rect x="4" y="9" width="5" height="6" rx="1"/><path d="M9 12h4M13 6v12m0-12h3m-3 12h3"/><rect x="16" y="4" width="4" height="4" rx="1"/><rect x="16" y="16" width="4" height="4" rx="1"/>',
  file:'<path d="M14 4H6v16h12V8l-4-4Zm0 0v4h4M9 12h6m-6 4h6"/>',
- mapOpen:'<path d="M4 6v12m0-12h6M4 12h6m-6 6h6M14 4h6v6m0-6-8 8"/>',
- cardOpen:'<path d="M10 5H5v14h14v-5M14 4h6v6m0-6-9 9"/>',
+ mapOpen:'<path d="m3 6 6-3 6 3 6-3v15l-6 3-6-3-6 3zM9 3v15m6-12v15"/><path d="M17 4h4v4m0-4-5 5"/>',
+ cardOpen:'<path d="M15 3h6v6M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/>',
+ externalLink:'<path d="M15 3h6v6M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/>',
+ fileDown:'<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M12 12v6m-3-3 3 3 3-3"/>',
+ pencilLine:'<path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L8 18l-4 1 1-4Z"/>',
+ trash2:'<path d="M3 6h18M8 6V4h8v2m3 0-1 14H6L5 6m4 4v6m6-6v6"/>',
+ foldVertical:'<path d="M12 22v-6M12 8V2M4 12H2m8 0H8m8 0h-2m8 0h-2"/><path d="m15 19-3-3-3 3m6-14-3 3-3-3"/>',
+ unfoldVertical:'<path d="M12 22v-6M12 8V2M4 12H2m8 0H8m8 0h-2m8 0h-2"/><path d="m9 19 3 3 3-3m-6-14 3-3 3 3"/>',
+ layoutDashboard:'<rect x="3" y="3" width="7" height="9" rx="1"/><rect x="14" y="3" width="7" height="5" rx="1"/><rect x="14" y="12" width="7" height="9" rx="1"/><rect x="3" y="16" width="7" height="5" rx="1"/>',
+ rows3:'<path d="M3 6h18M3 12h18M3 18h18"/>',
+ wrapText:'<path d="M3 7h13a5 5 0 0 1 0 10h-2"/><path d="m7 3-4 4 4 4m10 2 4 5-4 5M3 17h7"/>',
  edit:'<path d="m15 5 4 4M5 15l-1 5 5-1L20 8a2.8 2.8 0 0 0-4-4L5 15Z"/>',
  duplicate:'<rect x="8" y="8" width="12" height="12" rx="1.5"/><path d="M16 8V4H4v12h4"/>',
  copy:'<rect x="8" y="8" width="12" height="12" rx="1.5"/><path d="M16 8V4H4v12h4"/>',
@@ -285,7 +382,7 @@ function setCardActionIcons(el,type){
   const controls=document.createElement('span');controls.className='map-branch-controls';controls.setAttribute('role','group');controls.setAttribute('aria-label','Markmap branches');
   for(const collapsed of [true,false]){
    const button=document.createElement('button');button.type='button';button.dataset.mapFold=collapsed?'collapse':'expand';
-   button.innerHTML=collapsed?'<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3h14M5 21h14M8 7l4 4 4-4M8 17l4-4 4 4"/></svg>':'<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3h14M5 21h14M8 10l4-4 4 4M8 14l4 4 4-4"/></svg>';
+   button.innerHTML=collapsed?ICONS.foldVertical:ICONS.unfoldVertical;
    button.title=collapsed?'Collapse all branches (Alt+↑)':'Expand all branches (Alt+↓)';button.setAttribute('aria-label',button.title);
    button.onclick=async()=>{const n=state.notes.find(n=>n.el===el);button.disabled=true;try{await setAllMapBranches(n,collapsed)}catch(error){console.error('Could not update map branches',error)}finally{button.disabled=false}};
    controls.append(button);
@@ -298,13 +395,16 @@ function setCardActionIcons(el,type){
  }
  if(!el.querySelector('[data-map-wrap]')){
   const width=document.createElement('button');width.type='button';width.dataset.mapWrap='';
-  width.innerHTML='<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5v14M20 5v14M4 12h16M7 9l-3 3 3 3M17 9l3 3-3 3"/></svg><span>240</span>';
+  width.innerHTML=ICONS.wrapText+'<span>240</span>';
+  width.title='Change Markmap label width';width.setAttribute('aria-label','Change Markmap label width');
   width.onclick=event=>changeMapWidth(state.notes.find(n=>n.el===el),event.shiftKey?-1:1,event.ctrlKey||event.metaKey);
   const style=document.createElement('button');style.type='button';style.dataset.mapStyle='';
-  style.innerHTML='<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="7" rx="2"/><rect x="3" y="14" width="18" height="7" rx="2"/></svg>';
+  style.innerHTML=ICONS.rows3;
+  style.title='Change map label style';style.setAttribute('aria-label','Change map label style');
   style.onclick=()=>cycleMapStyle(state.notes.find(n=>n.el===el));
   const layout=document.createElement('button');layout.type='button';layout.dataset.mapLayout='';
-  layout.innerHTML='<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="2" width="8" height="5" rx="1"/><path d="M12 7v5M5 17v-5h14v5"/><rect x="2" y="17" width="6" height="5" rx="1"/><rect x="16" y="17" width="6" height="5" rx="1"/></svg>';
+  layout.innerHTML=ICONS.layoutDashboard;
+  layout.title='Change map layout';layout.setAttribute('aria-label','Change map layout');
   layout.onclick=event=>cycleMapLayout(state.notes.find(n=>n.el===el),event.shiftKey?-1:1);
   el.querySelector('.map-branch-controls').append(layout,width,style);
  }
@@ -318,9 +418,9 @@ function setCardActionIcons(el,type){
   el.querySelector("[data-edit]").before(pdfButton);
   pdfButton.onclick=()=>downloadCardPdf(state.notes.find(n=>n.el===el));
  }
- setButtonIcon(pdfButton,"save","Save card as PDF");
- setButtonIcon(el.querySelector("[data-edit]"),"edit","Edit card (E)");
- setButtonIcon(el.querySelector("[data-delete]"),"delete",type==="map"?"Delete map (Delete)":"Delete card (Delete)");
+ setButtonIcon(pdfButton,"fileDown","Save card as PDF");
+ setButtonIcon(el.querySelector("[data-edit]"),"pencilLine","Edit card (E)");
+ setButtonIcon(el.querySelector("[data-delete]"),"trash2",type==="map"?"Delete map (Delete)":"Delete card (Delete)");
  el.querySelector('[data-map-color]').title='Color presets (Shift+C cycles presets)';
  el.querySelector('[data-font]').title='Card font (V / Shift+V)';
  el.querySelector('[data-size]').title='Text size (1–9, 0); 4 restores 80%';
@@ -328,7 +428,7 @@ function setCardActionIcons(el,type){
 }
 const LEGACY_MAP_FONTS={modern:"dm-sans",editorial:"lora",geometric:"poppins",humanist:"nunito",mono:"mono",rounded:"nunito",handwritten:"hand-patrick"};
 const MAP_PALETTES={
- default:["#5b57b7","#7c78c8","#9b98d8","#bbb9e8","#d5d3f2"],
+ default:["#747b83","#858d95","#9da5ad","#b7bec5","#d1d6db"],
  purple:["#6846b5","#825fca","#a07fdb","#bca4e8","#d9c9f3"],
  warm:["#b86b32","#d18a45","#dfa76a","#ecc697","#f3dec0"],
  ocean:["#087e8b","#159a9c","#38b2ac","#73c8bd","#a8ddd2"],
@@ -348,6 +448,7 @@ let defaultFontPreference="poppins";
 function newCardFont(){return defaultFontPreference}
 let defaultThemePreference='random';
 function newCardTheme(){return validCardColor(defaultThemePreference)?defaultThemePreference:randomCardTheme()}
+function newMapTheme(){return validCardColor(defaultMapThemePreference)?defaultMapThemePreference:'default'}
 const CODE_FONTS=[
  ['mono','System Mono','ui-monospace,SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace'],
  ['mono-code','JetBrains Mono','"JetBrains Mono",Consolas,ui-monospace,monospace'],
@@ -558,7 +659,7 @@ function openCardMenu(wrap){
  const card=wrap.closest(".card");
  if(card){
   const styles=getComputedStyle(card);
-  menu.style.setProperty("--menu-accent",styles.getPropertyValue(document.body.classList.contains("dark")?"--card-accent-dark":"--card-accent").trim()||"#7669d3");
+  menu.style.setProperty("--menu-accent",styles.getPropertyValue(document.body.classList.contains("dark")?"--card-accent-dark":"--card-accent").trim()||"#3e7c77");
  }
  let previousGroup="";
  for(const option of select.options){
@@ -675,6 +776,16 @@ defaultCardTheme.addEventListener('change',()=>{
  defaultThemePreference=defaultCardTheme.value==='custom'?defaultCardThemeColor.value:defaultCardTheme.value;saveDefaultTheme();
 });
 defaultCardThemeColor.addEventListener('input',()=>{defaultThemePreference=defaultCardThemeColor.value;saveDefaultTheme()});
+const defaultMapTheme=$('#defaultMapTheme'),mapBranchEffect=$('#mapBranchEffect'),defaultMapWeight=$('#defaultMapWeight'),defaultMapSpacingControl=$('#defaultMapSpacing');
+defaultMapTheme.value=defaultMapThemePreference;mapBranchEffect.value=mapBranchEffectPreference;
+defaultMapWeight.value=readingStyle.mapLineWeight;defaultMapSpacingControl.value=defaultMapSpacing;
+const refreshMapDefaultValues=()=>{$('#defaultMapWeightValue').textContent=`${Number(defaultMapWeight.value).toFixed(1)}×`;$('#defaultMapSpacingValue').textContent=`${defaultMapSpacingControl.value}px`};refreshMapDefaultValues();
+defaultMapTheme.addEventListener('change',()=>{defaultMapThemePreference=defaultMapTheme.value;try{localStorage.setItem('reflatex-map-theme',defaultMapThemePreference)}catch{}});
+mapBranchEffect.addEventListener('change',()=>{mapBranchEffectPreference=mapBranchEffect.value;try{localStorage.setItem('reflatex-map-branch-effect',mapBranchEffectPreference)}catch{}state.notes.filter(n=>n.type==='map').forEach(syncMapAppearance)});
+defaultMapWeight.addEventListener('input',()=>{readingStyle.mapLineWeight=normalizeReadingValue('mapLineWeight',defaultMapWeight.value);document.documentElement.style.setProperty('--map-line-weight',readingStyle.mapLineWeight);refreshMapDefaultValues()});
+defaultMapWeight.addEventListener('change',saveReadingStyle);
+defaultMapSpacingControl.addEventListener('input',()=>{defaultMapSpacing=Number(defaultMapSpacingControl.value);refreshMapDefaultValues();state.notes.filter(n=>n.type==='map').forEach(n=>queueMapAppearance(n))});
+defaultMapSpacingControl.addEventListener('change',()=>{try{localStorage.setItem('reflatex-map-spacing',String(defaultMapSpacing))}catch{}});
 const codeBlockFont=$("#codeBlockFont");
 codeBlockFont.replaceChildren(...CODE_FONTS.map(([value,name])=>new Option(name,value)));
 codeBlockFont.value=codeFontPreference;
@@ -1008,6 +1119,27 @@ function wrapCodeLines(code){
  for(const child of code.childNodes)visit(child,[]);
  code.replaceChildren(fragment);
 }
+function makeCodeCopyButton(){
+ const button=document.createElement('button');button.type='button';button.className='code-copy-button';button.dataset.copyCode='';
+ button.title='Copy code';button.setAttribute('aria-label','Copy code');button.innerHTML=ICONS.copy+'<span>Copy</span>';return button;
+}
+async function copyCodeBlock(button){
+ const code=button.closest('pre')?.querySelector('code');if(!code)return;
+ const source=code.textContent||'';
+ try{
+  try{if(!navigator.clipboard?.writeText)throw new Error('Clipboard API unavailable');await navigator.clipboard.writeText(source)}
+  catch{
+   const field=document.createElement('textarea');field.value=source;field.setAttribute('readonly','');field.style.cssText='position:fixed;left:-10000px;top:0;opacity:0';document.body.append(field);field.select();
+   const copied=document.execCommand('copy');field.remove();if(!copied)throw new Error('Clipboard copy failed');
+  }
+  button.classList.add('copied');button.title='Copied';button.setAttribute('aria-label','Copied');button.querySelector('span').textContent='Copied';
+  clearTimeout(button.copyResetTimer);button.copyResetTimer=setTimeout(()=>{if(!button.isConnected)return;button.classList.remove('copied');button.title='Copy code';button.setAttribute('aria-label','Copy code');button.querySelector('span').textContent='Copy'},1400);
+ }catch(error){button.title='Could not copy code';button.setAttribute('aria-label','Could not copy code');console.warn('Could not copy code block',error)}
+}
+document.addEventListener('click',event=>{
+ const button=event.target.closest?.('[data-copy-code]');if(!button)return;
+ event.preventDefault();event.stopPropagation();copyCodeBlock(button);
+},true);
 function textHighlightSpans(md){
  const stack=[],spans=[];
  if(!String(md).includes('card-text-highlight'))return spans;
@@ -1205,6 +1337,7 @@ function render(md){
       try{hljs.highlightElement(code)}catch{}
     }
     wrapCodeLines(code);
+    if(!pre.querySelector('[data-copy-code]'))pre.append(makeCodeCopyButton());
   });
 
   try{
@@ -1284,14 +1417,14 @@ function migrateCardHighlights(n){
  for(const edit of edits.sort((a,b)=>b.start-a.start))n.md=n.md.slice(0,edit.start)+n.md.slice(edit.end);
 }
 function markmapOptions(n){
- const colors=mapBranchPalette(n.mapColor);
+ const colors=mapBranchPalette(n.previewMapColor||n.mapColor);
  const depth=node=>node.state?.depth||0;
  return {
-  color:node=>colors[depth(node)%colors.length],
-  // Give the main limbs more weight, then let child branches taper naturally.
-  lineWidth:node=>depth(node)===1?3.6:depth(node)===2?2.25:1.55,
+  color:node=>mapBranchColor(node,colors),
+  // Separate adjacent branches while keeping the main limbs legible.
+  lineWidth:node=>depth(node)===1?3:depth(node)===2?2:1.5,
   style:id=>`#${id} .markmap-link{stroke-linecap:round;stroke-linejoin:round}`,
-  duration:350,maxWidth:n.mapSettings?.wrapWidth||240,spacingVertical:15,spacingHorizontal:82
+  duration:350,maxWidth:n.mapSettings?.wrapWidth||240,spacingVertical:defaultMapSpacing,spacingHorizontal:82
  };
 }
 function normalizeMapSettings(value){
@@ -1467,13 +1600,16 @@ function enableMapCameraFrames(svg,map,settings={drag:1}){
  zoom.on("start.drag-sensitivity",e=>{
   dragOrigin=e.sourceEvent?.type==="mousedown"?{transform:window.d3.zoomTransform(svg),gain:Math.max(.5,Math.min(1.5,Number(settings.drag)||1))}:null;
  });
- zoom.on("end.drag-sensitivity",()=>{dragOrigin=null});
  const flush=()=>{
   frame=0;
   const next=pending;pending=null;
   if(next&&svg.isConnected)paint.apply(next.context,next.args);
  };
  map.flushCamera=()=>{if(frame)cancelAnimationFrame(frame);flush()};
+ // D3 can dispatch the final zoom and end events in the same input task.
+ // Flush the coalesced transform at gesture end so the SVG cannot retain a
+ // partially painted camera frame after the pointer has been released.
+ zoom.on("end.drag-sensitivity",()=>{dragOrigin=null;map.flushCamera()});
  zoom.on("zoom",function(...args){
   const event=args[0];
   if(dragOrigin&&event.sourceEvent?.type==="mousemove"){
@@ -1685,6 +1821,7 @@ async function renderMap(n){
 function updateMarkdownBody(n){
  const body=n.el.querySelector('.cardbody');
  body.innerHTML=renderCardMarkdown(n.md,n.highlights);n.renderedNoteMd=n.md;
+ readingProgress.dataset.geometry='';
 }
 function restoreCardNavigation(n,remembered){
  state.overviewActive=false;
@@ -1751,12 +1888,13 @@ function setCardType(n,type,record=true){
 }
 function apply(){
  updateOverviewRendering();
- if(state.pan){paintCanvasDrag();return}
+ if(state.pan){paintCanvasDrag();updateReadingProgress();return}
  if(!Number.isFinite(state.x)||!Number.isFinite(state.y)||!Number.isFinite(state.scale)){
   state.x=innerWidth/2;state.y=innerHeight/2;state.scale=1;
   state.targetX=state.x;state.targetY=state.y;state.targetScale=state.scale;
  }
  world.style.transform=`translate(${state.x}px,${state.y}px) scale(${state.scale})`;
+ updateReadingProgress();
  const label=String(Math.round(state.scale*1000)/10);
  if(label!==lastZoomLabel){
   if(document.activeElement!==zoomLabel)zoomLabel.value=label;
@@ -1970,9 +2108,7 @@ function flushSave(){
 
 function positionEmptyIntro(){
  if(state.notes.length)return;
- const intro=$('#empty'),view=focusViewport();
- intro.style.left=(innerWidth<700?0:view.left)+'px';
- intro.style.right=(innerWidth<700?64:Math.max(0,innerWidth-view.left-view.width))+'px';
+ $('#empty').style.inset='0';
 }
 function empty(){$("#empty").style.display=state.notes.length?"none":"grid";if(!state.notes.length)positionEmptyIntro();scheduleCardIndex()}
 
@@ -2061,37 +2197,35 @@ function indexSubtopics(n){
   return headings.filter(el=>el!==title&&el.textContent.trim()).map(el=>({label:el.textContent.trim(),depth:Number(el.tagName.slice(1))-1,el}));
  }
  if(!n.mapInstance||!n.mapIndexRoot)return [];
+ if(n.readingTopicsRoot===n.mapIndexRoot)return n.readingTopics||[];
  const topics=[];
  const visit=(node,ancestors)=>{
   const text=document.createElement("div");text.innerHTML=node.content||"";
   if(ancestors.length&&text.textContent.trim())topics.push({label:text.textContent.trim(),depth:ancestors.length-1,node,ancestors});
   for(const child of node.children||[])visit(child,[...ancestors,node]);
  };
- visit(n.mapIndexRoot,[]);return topics;
+ visit(n.mapIndexRoot,[]);n.readingTopicsRoot=n.mapIndexRoot;n.readingTopics=topics;return topics;
 }
-async function focusIndexSubtopic(n,topic){
+async function focusIndexSubtopic(n,topic,expandSubtree=false){
  select(n);
  if(n.type==="map"){
   const map=n.mapInstance;
   if(!map)return;
   for(const ancestor of topic.ancestors)if(ancestor.payload)ancestor.payload.fold=0;
+  if(expandSubtree){
+   const unfold=node=>{if(node.payload)node.payload.fold=0;for(const child of node.children||[])unfold(child)};
+   unfold(topic.node);
+  }
   await map.setData();
   if(state.selected!==n||n.mapInstance!==map)return;
   const svg=n.el.querySelector(".map-pane svg");
   const target=[...svg.querySelectorAll(".markmap-node")].find(el=>el.__data__===topic.node||(topic.node.state?.id!==undefined&&el.__data__?.state?.id===topic.node.state.id));
   if(!target)return;
-  const r=target.getBoundingClientRect(),pane=svg.getBoundingClientRect();
   const transform=d3.zoomTransform(svg);
-  const center=transform.invert([(r.left+r.width/2-pane.left)/state.scale,(r.top+r.height/2-pane.top)/state.scale]);
-  const width=r.width/(state.scale*transform.k),height=r.height/(state.scale*transform.k);
-  await focusSelected("readable");
-  if(state.selected!==n||n.mapInstance!==map)return;
-  // Compensate for the board's final zoom so branch text remains readable.
-  // Fit the chosen label, rather than retaining the whole-map overview scale.
   const paneWidth=svg.clientWidth,paneHeight=svg.clientHeight;
-  const zoomScale=Math.min(1.5/state.targetScale,paneWidth*.85/Math.max(1,width),paneHeight*.75/Math.max(1,height));
-  const focused=d3.zoomIdentity.translate(paneWidth/2,paneHeight/2).scale(zoomScale).translate(-center[0],-center[1]);
-  d3.select(svg).call(map.zoom.transform,focused);
+  const rect=topic.node.state.rect,center=[rect.x+rect.width/2,rect.y+rect.height/2];
+  const focused=d3.zoomIdentity.translate(paneWidth/2,paneHeight/2).scale(transform.k).translate(-center[0],-center[1]);
+  d3.select(svg).transition().duration(320).ease(d3.easeCubicOut).call(map.zoom.transform,focused);
   return;
  }
  const el=topic.el;if(!el?.isConnected)return;
@@ -2117,20 +2251,29 @@ function renderIndexTopics(n,topics,container){
    const {topic,key}=item;
    const group=document.createElement("div"),row=document.createElement("div");row.className="index-topic-row";
    const link=document.createElement("button");link.type="button";link.className="index-subtopic";link.textContent=topic.label;link.title=topic.label;
-   link.onclick=()=>{if(innerWidth<700)setIndexOpen(false);focusIndexSubtopic(n,topic)};
+   link.onclick=event=>{
+    const expandSubtree=event.ctrlKey||event.metaKey;
+    if(expandSubtree&&item.children.length){
+     n.indexTopicExpanded??=new Set();
+     const expand=item=>{if(item.children.length)n.indexTopicExpanded.add(item.key);item.children.forEach(expand)};expand(item);
+     renderCardIndex();
+    }
+    if(innerWidth<700)setIndexOpen(false);focusIndexSubtopic(n,topic,expandSubtree);
+   };
    row.append(link);group.append(row);parent.append(group);
    if(item.children.length){
     const toggle=document.createElement("button");toggle.type="button";toggle.className="index-topic-expand";toggle.innerHTML=ICONS.chevron;
     toggle.setAttribute("aria-label",`Subtopics: ${topic.label}`);
     const children=document.createElement("div");children.className="index-topic-children";children.id=`index-topic-${n.id}-${count++}`;children.hidden=!n.indexTopicExpanded.has(key);
     toggle.setAttribute("aria-controls",children.id);toggle.setAttribute("aria-expanded",String(!children.hidden));
-    toggle.onclick=()=>{children.hidden=!children.hidden;if(children.hidden)n.indexTopicExpanded.delete(key);else{n.indexTopicExpanded.add(key);revealIndexHierarchy(group,false)}toggle.setAttribute("aria-expanded",String(!children.hidden))};
+    toggle.onclick=()=>{const open=children.hidden;if(open)n.indexTopicExpanded.add(key);else n.indexTopicExpanded.delete(key);setIndexDisclosure(children,open);toggle.setAttribute("aria-expanded",String(open))};
     row.prepend(toggle);group.append(children);append(item.children,children);
    }else row.classList.add("index-topic-leaf");
   }
  };
  append(roots,container);
 }
+function setIndexDisclosure(panel,open){panel.hidden=!open}
 function reorderIndexCard(id,targetId,after=false){
  const source=state.notes.find(n=>String(n.id)===String(id)),target=state.notes.find(n=>String(n.id)===String(targetId));
  if(!source||!target||source===target)return;
@@ -2236,7 +2379,7 @@ function renderCardIndex(){
    toggle.innerHTML=ICONS.chevron;toggle.setAttribute("aria-label",`Subtopics: ${n.indexTitle}`);
    const children=document.createElement("div");children.className="index-subtopics";children.id=`index-topics-${n.id}`;children.hidden=!n.indexExpanded;
    toggle.setAttribute("aria-controls",children.id);toggle.setAttribute("aria-expanded",String(Boolean(n.indexExpanded)));
-   toggle.onclick=()=>{n.indexExpanded=!n.indexExpanded;children.hidden=!n.indexExpanded;toggle.setAttribute("aria-expanded",String(n.indexExpanded));if(n.indexExpanded)revealIndexHierarchy(entry)};
+   toggle.onclick=()=>{n.indexExpanded=!n.indexExpanded;setIndexDisclosure(children,n.indexExpanded);toggle.setAttribute("aria-expanded",String(n.indexExpanded))};
    renderIndexTopics(n,topics,children);
    row.prepend(toggle);entry.append(children);
   }
@@ -2569,6 +2712,7 @@ function select(n){
  if(n)for(const button of $("#indexEntries").querySelectorAll("[data-card-id]")){if(button.dataset.cardId===String(n.id)){button.setAttribute("aria-current","true");break}}
  revealIndexSelection();
  context.classList.remove("open");
+ updateReadingProgress();
 
 }
 
@@ -2630,7 +2774,8 @@ function downloadCanvas(){
  const a=document.createElement("a");
  const stamp=new Date().toISOString().slice(0,10);
  a.href=url;
- a.download=`reflatex-canvas-${stamp}.json`;
+ const base=canvasDocumentName||`reflatex-canvas-${stamp}`;
+ a.download=`${base}.json`;
  document.body.appendChild(a);
  a.click();
  a.remove();
@@ -2654,6 +2799,8 @@ function openCanvasFile(file){
    if(!data || !Array.isArray(data.notes)){
     throw new Error("Invalid ConceptCards canvas file");
    }
+   canvasDocumentName=String(file.name||'').replace(/\.json$/i,'').trim()||'ConceptCards';
+   document.title=`${canvasDocumentName} — ConceptCards`;
    restoreIndexGroups(data.groups);
    state.layoutMode=data.layoutMode==='reading'?'reading':'compact';state.overviewActive=data.overviewActive===true;
 
@@ -2713,6 +2860,7 @@ function openCanvasFile(file){
  });
 }
 function newBlankCanvas(){
+ canvasDocumentName='';document.title='ConceptCards — Markdown & Mind Map Board';
  restoreIndexGroups([]);
  interruptCamera();clearTimeout(state.saveTimer);closeEditor();
  state.notes.forEach(disposeCard);state.notes=[];state.selected=null;
@@ -2812,7 +2960,9 @@ const n={id:id??state.nextId++,md,x,y,font:normalizeCardFont(font),size:normaliz
  };
  el.querySelector("[data-font]").onfocus=()=>select(n);
  el.querySelector("[data-size]").onchange=e=>{
-  history();n.size=e.target.value;el.dataset.fontSize=n.size;syncMapAppearance(n);save();
+  history();n.size=normalizeCardSize(e.target.value);el.dataset.fontSize=n.size;
+  el.querySelector(".cardbody").style.setProperty("--card-font-scale",String(Number(n.size)/100));
+  syncMapAppearance(n);save();
  };
  el.querySelector("[data-size]").onfocus=()=>select(n);
  el.querySelectorAll(".resize").forEach(r=>r.onpointerdown=e=>{
@@ -2822,7 +2972,7 @@ const n={id:id??state.nextId++,md,x,y,font:normalizeCardFont(font),size:normaliz
  empty();
  return n;
 }
-function makeMap(md,x,y,w=null,h=null,record=true,id=null,mapColor=newCardTheme(),mapFont=newCardFont(),size="80",highlights=[],sourceName='',createdAt=new Date().toISOString(),mapSettings=null){
+function makeMap(md,x,y,w=null,h=null,record=true,id=null,mapColor=newMapTheme(),mapFont=newCardFont(),size="80",highlights=[],sourceName='',createdAt=new Date().toISOString(),mapSettings=null){
  if(record)history();
  const viewport=mapViewportSize();
  const width=Math.max(Math.min(300,Math.max(200,innerWidth-24)),Math.min(1600,w||viewport.width));
@@ -2891,7 +3041,7 @@ window.addEventListener("pointermove",e=>{
 function paintCanvasDrag(){
  panApplyFrame=0;
  const pan=state.pan;
- if(pan)world.style.transform=`translate(${state.x}px,${state.y}px) scale(${state.scale})`;
+ if(pan){world.style.transform=`translate(${state.x}px,${state.y}px) scale(${state.scale})`;updateReadingProgress()}
 }
 function updateCanvasDrag(e){
  const pan=state.pan;
@@ -3327,7 +3477,7 @@ function openMapTab(n){
   const colorPayload=JSON.stringify(colors);
   const highlightPayload=JSON.stringify(n.highlights||[]).replace(/</g,"\\u003c");
   const highlightScript=escapeHtml(new URL("text-highlights.js",location.href).href);
-  const html=`<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${title}</title><link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>${fontLink}<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.22/dist/katex.min.css"><link rel="stylesheet" href="${stylesheet}"><style>:root{${readingStyleText()}}html,body{height:100%;margin:0}.card.map-window{position:fixed;inset:0;width:100%;height:100%;min-width:0;max-width:none;min-height:0;border:0;border-radius:0}.map-window .cardbody{height:100%;padding:0}.map-window .map-pane{height:100%;background:transparent}.map-window .map-pane>svg{width:100%;height:100%}</style></head><body class="${darkMode?"dark":""}"><article class="card map-card map-window" data-map-color="${theme}" data-custom-color="${/^#[0-9a-f]{6}$/i.test(theme)}" data-font="${normalizeCardFont(n.mapFont)}" data-map-style="${n.mapSettings?.style||'classic'}" data-font-size="${size}" style="${customColorStyle(theme)}--card-font-family:${escapeHtml(fontStack)};--map-font-family:${escapeHtml(fontStack)}"><div class="cardbody"><div class="map-pane"><svg id="map"></svg></div></div></article><script src="https://cdn.jsdelivr.net/npm/d3@7"><\/script><script src="https://cdn.jsdelivr.net/npm/katex@0.16.22/dist/katex.min.js"><\/script><script src="https://cdn.jsdelivr.net/npm/markmap-lib@0.18.12"><\/script><script src="https://cdn.jsdelivr.net/npm/markmap-view@0.18.12"><\/script><script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.12.0/highlight.min.js"><\/script><script src="${highlightScript}"><\/script><script src="${escapeHtml(new URL('markmap-layouts.js',location.href).href)}"><\/script><script>const md=${payload};const colors=${colorPayload};const highlights=${highlightPayload};const root=new markmap.Transformer().transform(md).root;const depth=node=>node.state?.depth||0;const svg=document.querySelector("#map");const map=markmap.Markmap.create(svg,{autoFit:false,duration:350,maxWidth:${n.mapSettings?.wrapWidth||240},spacingHorizontal:82,spacingVertical:15,color:node=>colors[depth(node)%colors.length],lineWidth:node=>depth(node)===1?3.6:depth(node)===2?2.25:1.55,style:id=>"#"+id+" .markmap-link{stroke-linecap:round;stroke-linejoin:round}"});${enableMapLineWeights.toString()};enableMapLineWeights(svg,map);ConceptMarkmapLayouts.install(map,()=>(${JSON.stringify(n.mapSettings||{})}));${createWheelInputState.toString()};const wheelInput=createWheelInputState();${isTouchpadPinch.toString()};${wheelZoomSensitivity.toString()};${enableMapCameraFrames.toString()};let mapNavigation={drag:1};try{mapNavigation=JSON.parse(localStorage.getItem("reflatex-navigation")||"{}")}catch{}enableMapCameraFrames(svg,map,mapNavigation);${enableMapLocalFit.toString()};enableMapLocalFit(svg,map);(async()=>{await document.fonts.ready;await map.setData(root);svg.querySelectorAll("pre code").forEach(code=>{if(window.hljs){try{hljs.highlightElement(code)}catch{}}});ConceptTextHighlights.paint(document.querySelector(".map-pane"),highlights);await map.fit()})().catch(error=>{document.querySelector(".map-pane").textContent="Could not render this map: "+error.message});<\/script></body></html>`;
+  const html=`<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${title}</title><link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>${fontLink}<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.22/dist/katex.min.css"><link rel="stylesheet" href="${stylesheet}"><style>:root{${readingStyleText()}}html,body{height:100%;margin:0}.card.map-window{position:fixed;inset:0;width:100%;height:100%;min-width:0;max-width:none;min-height:0;border:0;border-radius:0}.map-window .cardbody{height:100%;padding:0}.map-window .map-pane{height:100%;background:transparent}.map-window .map-pane>svg{width:100%;height:100%}</style></head><body class="${darkMode?"dark":""}"><article class="card map-card map-window" data-map-color="${theme}" data-custom-color="${/^#[0-9a-f]{6}$/i.test(theme)}" data-font="${normalizeCardFont(n.mapFont)}" data-map-style="${n.mapSettings?.style||'classic'}" data-font-size="${size}" style="${customColorStyle(theme)}--card-font-family:${escapeHtml(fontStack)};--map-font-family:${escapeHtml(fontStack)}"><div class="cardbody"><div class="map-pane"><svg id="map"></svg></div></div></article><script src="https://cdn.jsdelivr.net/npm/d3@7"><\/script><script src="https://cdn.jsdelivr.net/npm/katex@0.16.22/dist/katex.min.js"><\/script><script src="https://cdn.jsdelivr.net/npm/markmap-lib@0.18.12"><\/script><script src="https://cdn.jsdelivr.net/npm/markmap-view@0.18.12"><\/script><script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.12.0/highlight.min.js"><\/script><script src="${highlightScript}"><\/script><script src="${escapeHtml(new URL('markmap-layouts.js',location.href).href)}"><\/script><script>const md=${payload};const colors=${colorPayload};${mapBranchIndex.toString()};${mapBranchColor.toString()};const highlights=${highlightPayload};const root=new markmap.Transformer().transform(md).root;const depth=node=>node.state?.depth||0;const svg=document.querySelector("#map");const map=markmap.Markmap.create(svg,{autoFit:false,duration:350,maxWidth:${n.mapSettings?.wrapWidth||240},spacingHorizontal:82,spacingVertical:28,color:node=>mapBranchColor(node,colors),lineWidth:node=>depth(node)===1?3:depth(node)===2?2:1.5,style:id=>"#"+id+" .markmap-link{stroke-linecap:round;stroke-linejoin:round}"});${enableMapLineWeights.toString()};enableMapLineWeights(svg,map);ConceptMarkmapLayouts.install(map,()=>(${JSON.stringify(n.mapSettings||{})}));${createWheelInputState.toString()};const wheelInput=createWheelInputState();${isTouchpadPinch.toString()};${wheelZoomSensitivity.toString()};${enableMapCameraFrames.toString()};let mapNavigation={drag:1};try{mapNavigation=JSON.parse(localStorage.getItem("reflatex-navigation")||"{}")}catch{}enableMapCameraFrames(svg,map,mapNavigation);${enableMapLocalFit.toString()};enableMapLocalFit(svg,map);(async()=>{await document.fonts.ready;await map.setData(root);svg.querySelectorAll("pre code").forEach(code=>{if(window.hljs){try{hljs.highlightElement(code)}catch{}}});ConceptTextHighlights.paint(document.querySelector(".map-pane"),highlights);await map.fit()})().catch(error=>{document.querySelector(".map-pane").textContent="Could not render this map: "+error.message});<\/script></body></html>`;
   const tab=window.open();if(!tab){alert("Allow pop-ups to open this mind map.");return}
   tab.document.write(html);tab.document.close();
 }
@@ -3467,10 +3617,9 @@ function arrange(record=true,reset=true){
 function scheduleArrange(){
  requestAnimationFrame(()=>arrange(false,false));
 }
-const backgrounds=["light","cream","sand","sun","ocean","stars","village"];
+const backgrounds=["light","custom","sun","ocean","stars","village"];
 const backgroundLabels={
- light:"Light",
- cream:"Cream",sand:"Sand",
+ light:"Light",custom:"Custom color",
  sun:"Sun",
  stars:"Stars",
  ocean:"Ocean",
@@ -3480,11 +3629,15 @@ const backgroundLabels={
 document.addEventListener("visibilitychange",()=>{
  canvas.classList.toggle("background-paused",document.hidden);
 });
-function setBackground(name){
+function setBackground(name,color){
  const background=name==="dots"?"stars":backgrounds.includes(name)?name:"light";
+ if(background==="custom"&&/^#[\da-f]{6}$/i.test(color||""))customBackgroundColor=color;
+ canvas.style.setProperty("--custom-background",customBackgroundColor);
  canvas.dataset.background=background;
  localStorage.setItem("reflatex-background",background);
+ if(background==="custom")localStorage.setItem("reflatex-background-color",customBackgroundColor);
  $("#background").title=`Background: ${backgroundLabels[background]} (S cycles backgrounds)`;
+ $("#customBackgroundSwatch").setAttribute("fill",customBackgroundColor);
  document.querySelectorAll("[data-background-choice]").forEach(button=>{
   button.classList.toggle("active",button.dataset.backgroundChoice===background);
  });
@@ -3563,11 +3716,18 @@ $("#background").onclick=e=>{e.stopPropagation();toggleBackgroundMenu()}
 document.querySelectorAll("[data-background-choice]").forEach(button=>{
  button.onclick=e=>{
   e.stopPropagation();
+  if(button.dataset.backgroundChoice==="custom"){
+   toggleBackgroundMenu(false);
+   const picker=$("#backgroundColorPicker");picker.value=customBackgroundColor;
+   try{picker.showPicker()}catch{picker.click()}
+   showControls();return;
+  }
   setBackground(button.dataset.backgroundChoice);
   toggleBackgroundMenu(false);
   showControls();
  };
 });
+$("#backgroundColorPicker").addEventListener("input",e=>setBackground("custom",e.target.value));
 $("#theme").onclick=toggleTheme
 $("#saveCanvas").onclick=downloadCanvas;
 let pdfExportLoader;
@@ -3805,17 +3965,26 @@ function cycleCardTheme(){
  setCardColorTheme(n,MAP_COLORS[(current+1)%MAP_COLORS.length]);
 }
 
-function setCardColorTheme(n,color,record=true){
- if(!n?.el)return;
+function paintCardColor(n,color){
  const next=validCardColor(color)?color:"default";
- if(n.mapColor===next)return;
- if(record)history();
- n.mapColor=next;
  n.el.dataset.mapColor=next;applyCardColor(n.el,next);n.el.querySelector("[data-card-color]").value=cardColorValue(next);
  const indexEntry=$("#indexEntries").querySelector(`[data-index-card-id="${CSS.escape(String(n.id))}"]`);
  if(indexEntry){indexEntry.dataset.mapColor=next;applyCardColor(indexEntry,next)}
  const selectEl=n.el.querySelector("[data-map-color]");
  if(selectEl)setColorPreset(selectEl,next)
+}
+function previewCardColorTheme(n,color){
+ if(!n?.el)return;
+ n.previewMapColor=validCardColor(color)?color:"default";
+ paintCardColor(n,n.previewMapColor);
+ if(n.type==="map"&&n.mapInstance)syncMapAppearance(n);
+}
+function setCardColorTheme(n,color,record=true){
+ if(!n?.el)return;
+ const next=validCardColor(color)?color:"default";
+ if(n.mapColor===next&&!n.previewMapColor)return;
+ if(record&&n.mapColor!==next)history();
+ n.previewMapColor=null;n.mapColor=next;paintCardColor(n,next);
  if(n.type==="map"){if(n.mapInstance)syncMapAppearance(n);else n.mapReady=renderMap(n)}
  save();
 }
@@ -3903,6 +4072,7 @@ window.addEventListener("keydown",e=>{
    document.activeElement?.tagName==="TEXTAREA" ||
    document.activeElement?.tagName==="SELECT";
  const customSelectFocused=document.activeElement?.closest?.(".custom-select-trigger,.custom-select-menu");
+ const customSelectTriggerFocused=document.activeElement?.matches?.(".custom-select-trigger")&&document.activeElement.getAttribute("aria-expanded")!=="true";
 
  showControls();
 
@@ -3932,7 +4102,6 @@ window.addEventListener("keydown",e=>{
    return;
  }
  if(handleMapShortcut(e))return;
- if(customSelectFocused)return;
 
  /*
   * TOOLBAR AND ZOOM SHORTCUTS
@@ -3962,7 +4131,7 @@ window.addEventListener("keydown",e=>{
   }
   return;
  }
- if(/^[0-9]$/.test(key)&&!mod&&!e.altKey&&!e.shiftKey&&state.selected){
+ if(/^[0-9]$/.test(key)&&!mod&&!e.altKey&&!e.shiftKey&&state.selected&&(!customSelectFocused||customSelectTriggerFocused)){
    const sizeSelect=state.selected.el.querySelector("[data-size]");
    const active=document.activeElement;
    const focusedControl=active?.matches?.("input,textarea,select,[contenteditable='true']");
@@ -3977,6 +4146,7 @@ window.addEventListener("keydown",e=>{
      return;
    }
  }
+ if(customSelectFocused)return;
  if(!mod&&!e.altKey&&e.shiftKey&&key==="c"){
    e.preventDefault();cycleCardTheme();return;
  }
@@ -4153,7 +4323,8 @@ async function load(){
  const dark=localStorage.getItem("reflatex-theme")==="dark";
  if(dark)document.body.classList.add("dark");
  updateThemeIcon();
- setBackground(localStorage.getItem("reflatex-background")||"light");
+ const savedBackground=localStorage.getItem("reflatex-background");
+ setBackground(!savedBackground||savedBackground==="light"?"village":savedBackground);
  toggleToolbar(localStorage.getItem("reflatex-toolbar-hidden")!=="1");
  state.hand=false;updateHandUI();
  try{

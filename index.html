@@ -21,8 +21,11 @@
 <link rel="stylesheet" href="styles.css">
 </head>
 <body>
-<div id="canvas" data-background="light">
+<div id="canvas" data-background="village">
  <div id="world">
+ </div>
+ <div id="readingProgress" class="reading-progress" role="slider" aria-label="Reading position in current card" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" tabindex="0" hidden>
+  <div class="reading-progress-track"><div class="reading-progress-marks"></div><div class="reading-progress-thumb"></div></div>
  </div>
  <section class="empty" id="empty" aria-labelledby="emptyTitle">
   <div class="empty-intro">
@@ -49,8 +52,7 @@
   <button class="tool background-select" id="background" title="Background" aria-label="Background" aria-expanded="false"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m12 2 1.25 4.75L18 8l-4.75 1.25L12 14l-1.25-4.75L6 8l4.75-1.25L12 2Z"/><path d="m19 14 .75 2.25L22 17l-2.25.75L19 20l-.75-2.25L16 17l2.25-.75L19 14ZM5 14l.7 2.3L8 17l-2.3.7L5 20l-.7-2.3L2 17l2.3-.7L5 14Z"/></svg></button>
   <div class="background-menu" id="backgroundMenu" role="menu">
    <button type="button" data-background-choice="light" role="menuitem"><svg viewBox="0 0 32 22" aria-hidden="true"><rect width="32" height="22" fill="#ffffff"/></svg><span>Light</span></button>
-   <button type="button" data-background-choice="cream" role="menuitem"><svg viewBox="0 0 32 22" aria-hidden="true"><rect width="32" height="22" fill="#f3eadb"/></svg><span>Cream</span></button>
-   <button type="button" data-background-choice="sand" role="menuitem"><svg viewBox="0 0 32 22" aria-hidden="true"><rect width="32" height="22" fill="#e7d6bd"/></svg><span>Sand</span></button>
+   <button type="button" data-background-choice="custom" role="menuitem"><svg viewBox="0 0 32 22" aria-hidden="true"><rect id="customBackgroundSwatch" width="32" height="22" fill="#d9d6cf"/></svg><span>Custom color…</span></button>
    <button type="button" data-background-choice="sun" role="menuitem"><svg viewBox="0 0 32 22" aria-hidden="true"><image class="sun-preview" href="./assets/backgrounds/sun.webp" width="32" height="22" preserveAspectRatio="xMidYMid slice"/><image class="moon-preview" href="./assets/backgrounds/moon.webp" width="32" height="22" preserveAspectRatio="xMidYMid slice"/></svg><span>Sun</span></button>
    <button type="button" data-background-choice="ocean" role="menuitem"><svg viewBox="0 0 32 22" aria-hidden="true"><image href="./assets/backgrounds/ocean.webp" width="32" height="22" preserveAspectRatio="xMidYMid slice"/></svg><span>Ocean</span></button>
    <button type="button" data-background-choice="stars" role="menuitem"><svg viewBox="0 0 32 22" aria-hidden="true"><image href="./assets/backgrounds/night_sky_background.webp" width="32" height="22" preserveAspectRatio="xMidYMid slice"/></svg><span>Stars</span></button>
@@ -65,6 +67,7 @@
   <div class="canvas-open-menu" id="canvasOpenMenu" hidden><button type="button" id="newBlankCanvas">New blank canvas</button><button type="button" id="openCanvasFile">Open canvas file…</button><button type="button" id="importMarkdownFiles" title="Add each selected Markdown file as a card">Import Markdown files…</button><div id="recentCanvasOpens" aria-label="Recent canvases"></div></div>
  </div>
  <input id="canvasFile" type="file" accept=".json,application/json" hidden>
+ <input id="backgroundColorPicker" class="background-color-picker" type="color" value="#d9d6cf" aria-label="Choose custom canvas background color" tabindex="-1">
  <input id="markdownFiles" type="file" accept=".md,.markdown,text/markdown" multiple hidden>
  <button class="tool" id="full" title="Fullscreen (F)" aria-label="Fullscreen"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3H3v5m13-5h5v5M3 16v5h5m13-5v5h-5"/></svg></button>
  <button class="tool" id="toggleIndex" title="Card index (Tab)" aria-label="Card index (Tab)" aria-keyshortcuts="Tab" aria-controls="cardIndex" aria-expanded="true"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></svg></button>
@@ -94,21 +97,30 @@
   <div class="settings-content">
  <label class="default-font-label" for="defaultCardFont">Default font<select id="defaultCardFont"></select></label>
  <label for="defaultCardTheme">Default theme<select id="defaultCardTheme"><option value="random">Random preset</option><option value="default">White / Midnight</option><option value="purple">Amethyst</option><option value="warm">Terracotta</option><option value="ocean">Ocean</option><option value="forest">Forest</option><option value="sunset">Sunset</option><option value="slate">Slate</option><option value="custom">Custom color</option></select></label>
- <label for="defaultCardThemeColor" class="default-theme-color" hidden>Custom color<input id="defaultCardThemeColor" type="color" value="#7669d3" title="Default custom color for new cards"></label>
+ <label for="defaultCardThemeColor" class="default-theme-color" hidden>Custom color<input id="defaultCardThemeColor" type="color" value="#747b83" title="Default custom color for new cards"></label>
  <p class="settings-note">Applies to new cards and Markdown imports. Existing cards keep their font and theme.</p>
+  </div>
+ </details>
+ <details class="settings-section" id="markmapDefaults">
+  <summary>Markmap editable defaults</summary>
+  <div class="settings-content">
+   <p class="settings-note">Defaults for new Markmaps. Existing maps keep their current appearance.</p>
+   <label for="defaultMapTheme">Default Markmap theme<select id="defaultMapTheme"><option value="default">Midnight</option><option value="purple">Amethyst</option><option value="warm">Terracotta</option><option value="ocean">Ocean</option><option value="forest">Forest</option><option value="sunset">Sunset</option><option value="slate">Slate</option></select></label>
+   <label for="mapBranchEffect">Branch effect<select id="mapBranchEffect"><option value="balanced">Balanced colors</option><option value="soft">Soft colors</option><option value="vivid">Vivid colors</option><option value="mono">Single hue</option></select></label>
+   <label>Branch weight <output id="defaultMapWeightValue"></output><input id="defaultMapWeight" type="range" min="0.5" max="1.8" step="0.1"></label>
+   <label>Branch spacing <output id="defaultMapSpacingValue"></output><input id="defaultMapSpacing" type="range" min="12" max="72" step="2"></label>
   </div>
  </details>
  <details class="settings-section" id="readingSettings">
   <summary>Reading appearance</summary>
   <div class="settings-content">
-  <p class="settings-note">Typography applies to all Markdown cards. Branch weight applies to maps.</p>
+  <p class="settings-note">Typography applies to all Markdown cards.</p>
   <label>Text weight<select id="readingFontWeight" data-reading="fontWeight" title="Default text thickness for Markdown cards"><option value="300">Light</option><option value="400">Regular</option><option value="500">Medium</option><option value="600">Semibold</option></select></label>
   <label>Heading weight<select id="readingHeadingWeight" data-reading="headingWeight" title="Heading thickness"><option value="500">Medium</option><option value="600">Semibold</option><option value="700">Bold</option></select></label>
   <label>Letter spacing <output data-reading-value="letterSpacing"></output><input id="readingLetterSpacing" data-reading="letterSpacing" type="range" min="-0.03" max="0.08" step="0.005" title="Space between characters in Markdown text"></label>
   <label>Line spacing <output data-reading-value="lineHeight"></output><input id="readingLineHeight" data-reading="lineHeight" type="range" min="1.25" max="1.9" step="0.05" title="Distance between lines of text"></label>
   <label>Paragraph gap <output data-reading-value="paragraphGap"></output><input id="readingParagraphGap" data-reading="paragraphGap" type="range" min="0.25" max="1.2" step="0.05" title="Space between paragraphs"></label>
   <label>Space before headings <output data-reading-value="sectionGap"></output><input id="readingSectionGap" data-reading="sectionGap" type="range" min="0.5" max="1.5" step="0.05" title="Space before a new section heading"></label>
-  <label>Map branch weight <output data-reading-value="mapLineWeight"></output><input id="readingMapLineWeight" data-reading="mapLineWeight" type="range" min="0.5" max="1.8" step="0.1" title="Thickness of map branches and node underlines"></label>
   <button type="button" id="resetReadingStyle" title="Restore default text, code and map appearance">Reset appearance</button>
   </div>
  </details>
@@ -139,7 +151,7 @@
 
 <div class="help-backdrop" id="helpBackdrop" hidden>
  <section class="help-dialog" role="dialog" aria-modal="true" aria-labelledby="helpTitle">
-  <header class="help-head"><div><h2 id="helpTitle">Help &amp; shortcuts</h2><p class="help-description">Bring Markdown notes onto a canvas. Read, map, search and group your ideas.</p></div><button class="tool help-close" id="closeHelp" aria-label="Close help" title="Close help (Esc)"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button></header>
+  <header class="help-head"><div><h2 id="helpTitle">Help &amp; shortcuts</h2><p class="help-description">Bring Markdown notes onto a canvas. Read, map, search and group your ideas.</p></div><button class="tool help-close" id="closeHelp" aria-label="Close help" title="Close help (Esc)"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 18 6 6"/></svg></button></header>
   <div class="help-grid">
    <details class="help-group"><summary>Canvas navigation</summary><div class="help-rows">
     <div><kbd>C</kbd><span>Fit an overview; keep card order and reading gaps</span></div>
@@ -175,7 +187,6 @@
     <div><kbd>Ctrl + Alt + M</kbd><span>Next node theme: classic, cards, minimal</span></div>
     <div><kbd>Alt + 0–6</kbd><span>Show branches through a level; 0 shows only the root</span></div>
     <div><kbd>Alt + [ / ]</kbd><span>Narrow / widen labels by 20 px</span></div>
-    <div><kbd>K</kbd><span>Switch Markdown / Markmap and restore each view's position</span></div>
    </div></details>
    <details class="help-group"><summary>Appearance and highlights</summary><div class="help-rows">
     <div><kbd>Ctrl/⌘ + ,</kbd><span>Open / close Global settings</span></div>
