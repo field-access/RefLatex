@@ -114,7 +114,7 @@ function setReadingProgress(fraction){
 }
 function updateReadingProgress(){
  const n=state.selected;
- if(!n||n.type==='map'||state.overviewActive||state.spaceFocusStep!==2){readingProgress.hidden=true;return}
+ if(!n||n.type==='map'||state.overviewActive||state.spaceFocusStep!==2||state.hand){readingProgress.hidden=true;return}
  const viewTop=24,viewHeight=Math.max(1,innerHeight-48),scale=state.scale;
  const cardWidth=n.el.offsetWidth,cardHeight=n.el.offsetHeight*scale;
  if(cardHeight<=viewHeight+36){readingProgress.hidden=true;return}
@@ -216,8 +216,8 @@ const MAP_COLORS=["default","purple","warm","ocean","forest","sunset","slate"];
 function validCardColor(color){return MAP_COLORS.includes(color)||/^#[0-9a-f]{6}$/i.test(color)}
 function cardColorValue(color){return /^#[0-9a-f]{6}$/i.test(color)?color:(MAP_PALETTES[color]||MAP_PALETTES.default)[0]}
 function cardPalette(color){return /^#[0-9a-f]{6}$/i.test(color)?[color,...[15,30,45,60].map(p=>`color-mix(in srgb, ${color}, white ${p}%)`)]:MAP_PALETTES[color]||MAP_PALETTES.default}
-let defaultMapThemePreference='default',mapBranchEffectPreference='markmap',defaultMapSpacing=28;
-try{const saved=localStorage.getItem('reflatex-map-theme');if(validCardColor(saved))defaultMapThemePreference=saved;const effect=localStorage.getItem('reflatex-map-branch-effect');if(['balanced','soft','vivid','mono'].includes(effect))mapBranchEffectPreference=effect==='balanced'?'markmap':effect;const spacing=Number(localStorage.getItem('reflatex-map-spacing'));if(Number.isFinite(spacing))defaultMapSpacing=Math.max(12,Math.min(72,spacing))}catch{}
+let defaultMapLayout='tree',defaultMapNodeTheme='classic',mapBranchEffectPreference='markmap',defaultMapSpacing=28;
+try{const layout=localStorage.getItem('reflatex-map-layout'),style=localStorage.getItem('reflatex-map-node-theme');if(['tree','two-sided','org-chart'].includes(layout))defaultMapLayout=layout;if(['classic','cards','minimal'].includes(style))defaultMapNodeTheme=style;const effect=localStorage.getItem('reflatex-map-branch-effect');if(['balanced','soft','vivid','mono'].includes(effect))mapBranchEffectPreference=effect==='balanced'?'markmap':effect;const spacing=Number(localStorage.getItem('reflatex-map-spacing'));if(Number.isFinite(spacing))defaultMapSpacing=Math.max(12,Math.min(72,spacing))}catch{}
 function mapBranchPalette(color,effect=mapBranchEffectPreference){
  if(effect==='markmap')return null;
  color=color||'default';
@@ -449,7 +449,6 @@ let defaultFontPreference="poppins";
 function newCardFont(){return defaultFontPreference}
 let defaultThemePreference='random';
 function newCardTheme(){return validCardColor(defaultThemePreference)?defaultThemePreference:randomCardTheme()}
-function newMapTheme(){return validCardColor(defaultMapThemePreference)?defaultMapThemePreference:'default'}
 const CODE_FONTS=[
  ['mono','System Mono','ui-monospace,SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace'],
  ['mono-code','JetBrains Mono','"JetBrains Mono",Consolas,ui-monospace,monospace'],
@@ -778,12 +777,13 @@ defaultCardTheme.addEventListener('change',()=>{
  defaultThemePreference=defaultCardTheme.value==='custom'?defaultCardThemeColor.value:defaultCardTheme.value;saveDefaultTheme();
 });
 defaultCardThemeColor.addEventListener('input',()=>{defaultThemePreference=defaultCardThemeColor.value;saveDefaultTheme()});
-const defaultMapTheme=$('#defaultMapTheme'),mapBranchEffect=$('#mapBranchEffect'),defaultMapWeight=$('#defaultMapWeight'),defaultMapSpacingControl=$('#defaultMapSpacing');
-defaultMapTheme.value=defaultMapThemePreference;mapBranchEffect.value=mapBranchEffectPreference;
+const defaultMapLayoutControl=$('#defaultMapLayout'),defaultMapNodeThemeControl=$('#defaultMapNodeTheme'),mapBranchEffect=$('#mapBranchEffect'),defaultMapWeight=$('#defaultMapWeight'),defaultMapSpacingControl=$('#defaultMapSpacing');
+defaultMapLayoutControl.value=defaultMapLayout;defaultMapNodeThemeControl.value=defaultMapNodeTheme;mapBranchEffect.value=mapBranchEffectPreference;
 defaultMapWeight.value=readingStyle.mapLineWeight;defaultMapSpacingControl.value=defaultMapSpacing;
 const updateRangeFill=control=>{const min=Number(control.min)||0,max=Number(control.max)||100,value=Number(control.value)||0;control.style.setProperty('--range-fill',`${Math.max(0,Math.min(100,(value-min)/(max-min)*100))}%`)};
 const refreshMapDefaultValues=()=>{$('#defaultMapWeightValue').textContent=`${readingStyle.mapLineWeight.toFixed(1)}×`;$('#defaultMapSpacingValue').textContent=`${defaultMapSpacing}px`;updateRangeFill(defaultMapWeight);updateRangeFill(defaultMapSpacingControl)};refreshMapDefaultValues();
-defaultMapTheme.addEventListener('change',()=>{defaultMapThemePreference=defaultMapTheme.value;try{localStorage.setItem('reflatex-map-theme',defaultMapThemePreference)}catch{}});
+defaultMapLayoutControl.addEventListener('change',()=>{defaultMapLayout=defaultMapLayoutControl.value;try{localStorage.setItem('reflatex-map-layout',defaultMapLayout)}catch{}});
+defaultMapNodeThemeControl.addEventListener('change',()=>{defaultMapNodeTheme=defaultMapNodeThemeControl.value;try{localStorage.setItem('reflatex-map-node-theme',defaultMapNodeTheme)}catch{}});
 mapBranchEffect.addEventListener('change',()=>{mapBranchEffectPreference=mapBranchEffect.value;try{localStorage.setItem('reflatex-map-branch-effect',mapBranchEffectPreference)}catch{}state.notes.filter(n=>n.type==='map').forEach(syncMapAppearance)});
 defaultMapWeight.addEventListener('input',()=>{readingStyle.mapLineWeight=normalizeReadingValue('mapLineWeight',defaultMapWeight.value);document.documentElement.style.setProperty('--map-line-weight',readingStyle.mapLineWeight);refreshMapDefaultValues()});
 defaultMapWeight.addEventListener('change',saveReadingStyle);
@@ -2977,12 +2977,12 @@ const n={id:id??state.nextId++,md,x,y,font:normalizeCardFont(font),size:normaliz
  empty();
  return n;
 }
-function makeMap(md,x,y,w=null,h=null,record=true,id=null,mapColor=newMapTheme(),mapFont=newCardFont(),size="80",highlights=[],sourceName='',createdAt=new Date().toISOString(),mapSettings=null){
+function makeMap(md,x,y,w=null,h=null,record=true,id=null,mapColor=newCardTheme(),mapFont=newCardFont(),size="80",highlights=[],sourceName='',createdAt=new Date().toISOString(),mapSettings=null){
  if(record)history();
  const viewport=mapViewportSize();
  const width=Math.max(Math.min(300,Math.max(200,innerWidth-24)),Math.min(1600,w||viewport.width));
  const height=Math.max(320,h||viewport.height);
-const n={id:id??state.nextId++,md,x,y,width,mapWidth:width,mapHeight:height,type:"map",mapColor:validCardColor(mapColor)?mapColor:"default",mapFont:normalizeCardFont(mapFont),font:normalizeCardFont(mapFont),size:normalizeCardSize(size),createdAt:typeof createdAt==='string'&&Number.isFinite(Date.parse(createdAt))?createdAt:null,mapSettings:normalizeMapSettings(mapSettings),highlights,sourceName:typeof sourceName==='string'?sourceName:'',el:null,mapInstance:null};
+const n={id:id??state.nextId++,md,x,y,width,mapWidth:width,mapHeight:height,type:"map",mapColor:validCardColor(mapColor)?mapColor:"default",mapFont:normalizeCardFont(mapFont),font:normalizeCardFont(mapFont),size:normalizeCardSize(size),createdAt:typeof createdAt==='string'&&Number.isFinite(Date.parse(createdAt))?createdAt:null,mapSettings:{layout:defaultMapLayout,style:defaultMapNodeTheme,...(normalizeMapSettings(mapSettings)||{})},highlights,sourceName:typeof sourceName==='string'?sourceName:'',el:null,mapInstance:null};
  migrateCardHighlights(n);
  state.nextId=Math.max(state.nextId,n.id+1);
  const el=document.createElement("article");
