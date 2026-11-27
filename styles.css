@@ -1487,7 +1487,7 @@ body.dark .card .cardactions>[data-delete]:hover{color:#ff9c9c;background:color-
 /* Code actions stay quiet until a block is hovered or keyboard-focused. */
 .cardbody pre.line-numbered{padding-top:2.5em}
 .code-copy-button{
- position:absolute;top:6px;right:6px;z-index:4;display:flex;align-items:center;gap:5px;height:24px;padding:0 7px;
+ position:absolute;top:6px;right:6px;z-index:4;display:grid;place-items:center;width:27px;height:27px;padding:0;
  border:1px solid color-mix(in srgb,var(--code-accent,var(--accent)) 24%,transparent);border-radius:6px;
  background:color-mix(in srgb,#161a22 88%,var(--code-accent,var(--accent)));color:#e5eaf2;
  font:500 10px/1 var(--ui-font);cursor:pointer;opacity:.68;transition:opacity .12s ease,background-color .12s ease
@@ -1497,7 +1497,6 @@ body.dark .card .cardactions>[data-delete]:hover{color:#ff9c9c;background:color-
 .code-copy-button:focus-visible{outline:2px solid var(--card-accent,var(--accent));outline-offset:2px}
 .code-copy-button.copied{color:#c6f2d0}
 .card-window .code-copy-button,.pdf-card .code-copy-button{display:none!important}
-@media(max-width:440px){.code-copy-button{width:27px;justify-content:center;padding:0}.code-copy-button span{display:none}}
 
 /* Editor-style overview ruler for the selected tall card in reading view. */
 .reading-progress{
