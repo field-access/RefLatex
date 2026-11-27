@@ -41,3 +41,11 @@ powershell -NoProfile -ExecutionPolicy Bypass -File ./scripts/deploy-vercel.ps1
 For deployments from a connected Git branch, Vercel uses the existing static-site
 configuration automatically. The CLI script is an additional manual deployment
 option.
+
+## Web Analytics
+
+The page includes Vercel's lightweight Web Analytics snippet. In the Vercel
+project dashboard, open **Analytics** and enable **Web Analytics**, then redeploy
+the site. Vercel serves the script at `/_vercel/insights/script.js`; no React
+package or build step is needed for this plain HTML/JavaScript app. Analytics
+data appears after the redeployed site receives visits.

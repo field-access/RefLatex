@@ -216,9 +216,10 @@ const MAP_COLORS=["default","purple","warm","ocean","forest","sunset","slate"];
 function validCardColor(color){return MAP_COLORS.includes(color)||/^#[0-9a-f]{6}$/i.test(color)}
 function cardColorValue(color){return /^#[0-9a-f]{6}$/i.test(color)?color:(MAP_PALETTES[color]||MAP_PALETTES.default)[0]}
 function cardPalette(color){return /^#[0-9a-f]{6}$/i.test(color)?[color,...[15,30,45,60].map(p=>`color-mix(in srgb, ${color}, white ${p}%)`)]:MAP_PALETTES[color]||MAP_PALETTES.default}
-let defaultMapThemePreference='default',mapBranchEffectPreference='balanced',defaultMapSpacing=28;
-try{const saved=localStorage.getItem('reflatex-map-theme');if(validCardColor(saved))defaultMapThemePreference=saved;const effect=localStorage.getItem('reflatex-map-branch-effect');if(['balanced','soft','vivid','mono'].includes(effect))mapBranchEffectPreference=effect;const spacing=Number(localStorage.getItem('reflatex-map-spacing'));if(Number.isFinite(spacing))defaultMapSpacing=Math.max(12,Math.min(72,spacing))}catch{}
+let defaultMapThemePreference='default',mapBranchEffectPreference='markmap',defaultMapSpacing=28;
+try{const saved=localStorage.getItem('reflatex-map-theme');if(validCardColor(saved))defaultMapThemePreference=saved;const effect=localStorage.getItem('reflatex-map-branch-effect');if(['balanced','soft','vivid','mono'].includes(effect))mapBranchEffectPreference=effect==='balanced'?'markmap':effect;const spacing=Number(localStorage.getItem('reflatex-map-spacing'));if(Number.isFinite(spacing))defaultMapSpacing=Math.max(12,Math.min(72,spacing))}catch{}
 function mapBranchPalette(color,effect=mapBranchEffectPreference){
+ if(effect==='markmap')return null;
  color=color||'default';
  const hex=cardColorValue(color),rgb=[1,3,5].map(offset=>parseInt(hex.slice(offset,offset+2),16)/255);
  const [r,g,b]=rgb,max=Math.max(...rgb),min=Math.min(...rgb),delta=max-min;
@@ -476,7 +477,8 @@ const readingStyle=Object.fromEntries(Object.entries(READING_RULES).map(([key,ru
 function normalizeReadingValue(key,value){
  const rule=READING_RULES[key],number=Number(value);
  if(!Number.isFinite(number))return rule.value;
- return Number((Math.round(Math.max(rule.min,Math.min(rule.max,number))/rule.step)*rule.step).toFixed(3));
+ const bounded=Math.max(rule.min,Math.min(rule.max,number));
+ return Number((rule.min+Math.round((bounded-rule.min)/rule.step)*rule.step).toFixed(3));
 }
 try{
  const saved=JSON.parse(localStorage.getItem('reflatex-reading')||'{}');
@@ -779,7 +781,8 @@ defaultCardThemeColor.addEventListener('input',()=>{defaultThemePreference=defau
 const defaultMapTheme=$('#defaultMapTheme'),mapBranchEffect=$('#mapBranchEffect'),defaultMapWeight=$('#defaultMapWeight'),defaultMapSpacingControl=$('#defaultMapSpacing');
 defaultMapTheme.value=defaultMapThemePreference;mapBranchEffect.value=mapBranchEffectPreference;
 defaultMapWeight.value=readingStyle.mapLineWeight;defaultMapSpacingControl.value=defaultMapSpacing;
-const refreshMapDefaultValues=()=>{$('#defaultMapWeightValue').textContent=`${Number(defaultMapWeight.value).toFixed(1)}×`;$('#defaultMapSpacingValue').textContent=`${defaultMapSpacingControl.value}px`};refreshMapDefaultValues();
+const updateRangeFill=control=>{const min=Number(control.min)||0,max=Number(control.max)||100,value=Number(control.value)||0;control.style.setProperty('--range-fill',`${Math.max(0,Math.min(100,(value-min)/(max-min)*100))}%`)};
+const refreshMapDefaultValues=()=>{$('#defaultMapWeightValue').textContent=`${readingStyle.mapLineWeight.toFixed(1)}×`;$('#defaultMapSpacingValue').textContent=`${defaultMapSpacing}px`;updateRangeFill(defaultMapWeight);updateRangeFill(defaultMapSpacingControl)};refreshMapDefaultValues();
 defaultMapTheme.addEventListener('change',()=>{defaultMapThemePreference=defaultMapTheme.value;try{localStorage.setItem('reflatex-map-theme',defaultMapThemePreference)}catch{}});
 mapBranchEffect.addEventListener('change',()=>{mapBranchEffectPreference=mapBranchEffect.value;try{localStorage.setItem('reflatex-map-branch-effect',mapBranchEffectPreference)}catch{}state.notes.filter(n=>n.type==='map').forEach(syncMapAppearance)});
 defaultMapWeight.addEventListener('input',()=>{readingStyle.mapLineWeight=normalizeReadingValue('mapLineWeight',defaultMapWeight.value);document.documentElement.style.setProperty('--map-line-weight',readingStyle.mapLineWeight);refreshMapDefaultValues()});
@@ -817,12 +820,12 @@ for(const control of globalSettings.querySelectorAll('[data-reading]')){
  const key=control.dataset.reading,output=globalSettings.querySelector(`[data-reading-value="${key}"]`);
  readingControls.set(key,{control,output});
  const update=e=>{
-  readingStyle[key]=normalizeReadingValue(key,control.value);refreshReadingControls();queueReadingStyle();
+  readingStyle[key]=normalizeReadingValue(key,control.value);control.value=readingStyle[key];updateRangeFill(control);refreshReadingControls();queueReadingStyle();
   if(e.type==='change')saveReadingStyle();
  };
  control.addEventListener('input',update);control.addEventListener('change',update);
 }
-refreshReadingControls();
+ refreshReadingControls();for(const {control} of readingControls.values())updateRangeFill(control);
 $('#resetReadingStyle').onclick=()=>{
  for(const [key,rule] of Object.entries(READING_RULES))readingStyle[key]=rule.value;
  codeFontPreference='mono';codeBlockFont.value=codeFontPreference;applyCodeFont();
@@ -1420,7 +1423,7 @@ function markmapOptions(n){
  const colors=mapBranchPalette(n.previewMapColor||n.mapColor);
  const depth=node=>node.state?.depth||0;
  return {
-  color:node=>mapBranchColor(node,colors),
+  color:colors?node=>mapBranchColor(node,colors):undefined,
   // Separate adjacent branches while keeping the main limbs legible.
   lineWidth:node=>depth(node)===1?3:depth(node)===2?2:1.5,
   style:id=>`#${id} .markmap-link{stroke-linecap:round;stroke-linejoin:round}`,
@@ -2352,7 +2355,9 @@ function renderCardIndex(){
  const list=$("#indexEntries"),fragment=document.createDocumentFragment();
  const membership=new Map();for(const group of indexGroups)for(const id of group.cards)membership.set(id,group);
  const positions=new Map(state.notes.map((n,i)=>[n.id,i]));
- const ordered=[...indexGroups.flatMap(g=>state.notes.filter(n=>membership.get(n.id)===g)),...state.notes.filter(n=>!membership.has(n.id))];
+ const buckets=new Map(indexGroups.map(group=>[group,[]])),ungrouped=[];
+ for(const note of state.notes){const group=membership.get(note.id);(group?buckets.get(group):ungrouped).push(note)}
+ const ordered=[...indexGroups.flatMap(group=>buckets.get(group)),...ungrouped];
  let lastGroup=null;
  for(const n of ordered){
   const i=positions.get(n.id),group=membership.get(n.id);
@@ -3472,12 +3477,11 @@ function openMapTab(n){
   const theme=validCardColor(n.mapColor)?n.mapColor:"default";
   const fontStylesheet=googleFontStylesheetUrl(n.mapFont);
   const fontLink=[fontStylesheet,googleFontStylesheetUrl(codeFontPreference)].filter((url,i,urls)=>url&&urls.indexOf(url)===i).map(url=>`<link rel="stylesheet" href="${escapeHtml(url)}">`).join("");
-  const rainbow=["#e76f51","#f4a261","#e9c46a","#6b9b67","#299c97","#4e7bc5","#a16bb3","#d5668a"];
   const colors=mapBranchPalette(theme);
   const colorPayload=JSON.stringify(colors);
   const highlightPayload=JSON.stringify(n.highlights||[]).replace(/</g,"\\u003c");
   const highlightScript=escapeHtml(new URL("text-highlights.js",location.href).href);
-  const html=`<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${title}</title><link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>${fontLink}<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.22/dist/katex.min.css"><link rel="stylesheet" href="${stylesheet}"><style>:root{${readingStyleText()}}html,body{height:100%;margin:0}.card.map-window{position:fixed;inset:0;width:100%;height:100%;min-width:0;max-width:none;min-height:0;border:0;border-radius:0}.map-window .cardbody{height:100%;padding:0}.map-window .map-pane{height:100%;background:transparent}.map-window .map-pane>svg{width:100%;height:100%}</style></head><body class="${darkMode?"dark":""}"><article class="card map-card map-window" data-map-color="${theme}" data-custom-color="${/^#[0-9a-f]{6}$/i.test(theme)}" data-font="${normalizeCardFont(n.mapFont)}" data-map-style="${n.mapSettings?.style||'classic'}" data-font-size="${size}" style="${customColorStyle(theme)}--card-font-family:${escapeHtml(fontStack)};--map-font-family:${escapeHtml(fontStack)}"><div class="cardbody"><div class="map-pane"><svg id="map"></svg></div></div></article><script src="https://cdn.jsdelivr.net/npm/d3@7"><\/script><script src="https://cdn.jsdelivr.net/npm/katex@0.16.22/dist/katex.min.js"><\/script><script src="https://cdn.jsdelivr.net/npm/markmap-lib@0.18.12"><\/script><script src="https://cdn.jsdelivr.net/npm/markmap-view@0.18.12"><\/script><script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.12.0/highlight.min.js"><\/script><script src="${highlightScript}"><\/script><script src="${escapeHtml(new URL('markmap-layouts.js',location.href).href)}"><\/script><script>const md=${payload};const colors=${colorPayload};${mapBranchIndex.toString()};${mapBranchColor.toString()};const highlights=${highlightPayload};const root=new markmap.Transformer().transform(md).root;const depth=node=>node.state?.depth||0;const svg=document.querySelector("#map");const map=markmap.Markmap.create(svg,{autoFit:false,duration:350,maxWidth:${n.mapSettings?.wrapWidth||240},spacingHorizontal:82,spacingVertical:28,color:node=>mapBranchColor(node,colors),lineWidth:node=>depth(node)===1?3:depth(node)===2?2:1.5,style:id=>"#"+id+" .markmap-link{stroke-linecap:round;stroke-linejoin:round}"});${enableMapLineWeights.toString()};enableMapLineWeights(svg,map);ConceptMarkmapLayouts.install(map,()=>(${JSON.stringify(n.mapSettings||{})}));${createWheelInputState.toString()};const wheelInput=createWheelInputState();${isTouchpadPinch.toString()};${wheelZoomSensitivity.toString()};${enableMapCameraFrames.toString()};let mapNavigation={drag:1};try{mapNavigation=JSON.parse(localStorage.getItem("reflatex-navigation")||"{}")}catch{}enableMapCameraFrames(svg,map,mapNavigation);${enableMapLocalFit.toString()};enableMapLocalFit(svg,map);(async()=>{await document.fonts.ready;await map.setData(root);svg.querySelectorAll("pre code").forEach(code=>{if(window.hljs){try{hljs.highlightElement(code)}catch{}}});ConceptTextHighlights.paint(document.querySelector(".map-pane"),highlights);await map.fit()})().catch(error=>{document.querySelector(".map-pane").textContent="Could not render this map: "+error.message});<\/script></body></html>`;
+  const html=`<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${title}</title><link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>${fontLink}<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.22/dist/katex.min.css"><link rel="stylesheet" href="${stylesheet}"><style>:root{${readingStyleText()}}html,body{height:100%;margin:0}.card.map-window{position:fixed;inset:0;width:100%;height:100%;min-width:0;max-width:none;min-height:0;border:0;border-radius:0}.map-window .cardbody{height:100%;padding:0}.map-window .map-pane{height:100%;background:transparent}.map-window .map-pane>svg{width:100%;height:100%}</style></head><body class="${darkMode?"dark":""}"><article class="card map-card map-window" data-map-color="${theme}" data-custom-color="${/^#[0-9a-f]{6}$/i.test(theme)}" data-font="${normalizeCardFont(n.mapFont)}" data-map-style="${n.mapSettings?.style||'classic'}" data-font-size="${size}" style="${customColorStyle(theme)}--card-font-family:${escapeHtml(fontStack)};--map-font-family:${escapeHtml(fontStack)}"><div class="cardbody"><div class="map-pane"><svg id="map"></svg></div></div></article><script src="https://cdn.jsdelivr.net/npm/d3@7"><\/script><script src="https://cdn.jsdelivr.net/npm/katex@0.16.22/dist/katex.min.js"><\/script><script src="https://cdn.jsdelivr.net/npm/markmap-lib@0.18.12"><\/script><script src="https://cdn.jsdelivr.net/npm/markmap-view@0.18.12"><\/script><script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.12.0/highlight.min.js"><\/script><script src="${highlightScript}"><\/script><script src="${escapeHtml(new URL('markmap-layouts.js',location.href).href)}"><\/script><script>const md=${payload};const colors=${colorPayload};${mapBranchIndex.toString()};${mapBranchColor.toString()};const highlights=${highlightPayload};const root=new markmap.Transformer().transform(md).root;const depth=node=>node.state?.depth||0;const svg=document.querySelector("#map");const map=markmap.Markmap.create(svg,{autoFit:false,duration:350,maxWidth:${n.mapSettings?.wrapWidth||240},spacingHorizontal:82,spacingVertical:28,color:colors?node=>mapBranchColor(node,colors):undefined,lineWidth:node=>depth(node)===1?3:depth(node)===2?2:1.5,style:id=>"#"+id+" .markmap-link{stroke-linecap:round;stroke-linejoin:round}"});${enableMapLineWeights.toString()};enableMapLineWeights(svg,map);ConceptMarkmapLayouts.install(map,()=>(${JSON.stringify(n.mapSettings||{})}));${createWheelInputState.toString()};const wheelInput=createWheelInputState();${isTouchpadPinch.toString()};${wheelZoomSensitivity.toString()};${enableMapCameraFrames.toString()};let mapNavigation={drag:1};try{mapNavigation=JSON.parse(localStorage.getItem("reflatex-navigation")||"{}")}catch{}enableMapCameraFrames(svg,map,mapNavigation);${enableMapLocalFit.toString()};enableMapLocalFit(svg,map);(async()=>{await document.fonts.ready;await map.setData(root);svg.querySelectorAll("pre code").forEach(code=>{if(window.hljs){try{hljs.highlightElement(code)}catch{}}});ConceptTextHighlights.paint(document.querySelector(".map-pane"),highlights);await map.fit()})().catch(error=>{document.querySelector(".map-pane").textContent="Could not render this map: "+error.message});<\/script></body></html>`;
   const tab=window.open();if(!tab){alert("Allow pop-ups to open this mind map.");return}
   tab.document.write(html);tab.document.close();
 }
@@ -3563,7 +3567,15 @@ function layoutCards(){
  const availableWidth=Math.max(1,viewport.width-48),availableHeight=Math.max(1,viewport.height-48);
  const totalHeight=[...dimensions.values()].reduce((sum,d)=>sum+d.h,0);
  let best=null;
- for(let rowCount=count>2?2:1;rowCount<=count;rowCount++){
+ const candidates=new Set();
+ if(count<=3){for(let rows=1;rows<=count;rows++)candidates.add(rows)}
+ else{
+  const averageWidth=[...dimensions.values()].reduce((sum,d)=>sum+d.w,0)/count,averageHeight=totalHeight/count;
+  const target=Math.round(Math.sqrt(count*(averageWidth+minimumGap)*availableHeight/((averageHeight+minimumGap)*availableWidth)));
+  for(let offset=-4;offset<=4;offset++)candidates.add(Math.max(2,Math.min(count,target+offset)));
+  candidates.add(2);candidates.add(count);
+ }
+ for(const rowCount of candidates){
   // Every row must accommodate its tallest card. This cheap lower bound
   // skips layouts that cannot beat the best fit before allocating any rows.
   const minimumHeight=totalHeight/Math.ceil(count/rowCount)+(rowCount-1)*minimumGap;

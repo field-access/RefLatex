@@ -5,7 +5,8 @@
  function arrange(map,layout){
   const root=map.state.data;if(!root)return;
   if(layout==='tree'){
-   const clear=node=>{node.state.mapSide=0;if(!node.payload?.fold)for(const child of node.children||[])clear(child)};clear(root);return;
+   const clear=node=>{node.state.mapSide=0;if(!node.payload?.fold)for(const child of node.children||[])clear(child)};clear(root);
+   return;
   }
   const nodes=[],children=new Map(),sizes=new Map(),gap=map.options.spacingHorizontal||82,sibling=map.options.spacingVertical||15;
   const measure=node=>{
