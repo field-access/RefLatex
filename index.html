@@ -98,7 +98,7 @@
   <summary>New card defaults</summary>
   <div class="settings-content">
  <label class="default-font-label" for="defaultCardFont">Default font<select id="defaultCardFont"></select></label>
- <label for="defaultCardTheme">Default theme<select id="defaultCardTheme"><option value="random">Random preset</option><option value="default">White / Midnight</option><option value="purple">Amethyst</option><option value="warm">Terracotta</option><option value="ocean">Ocean</option><option value="forest">Forest</option><option value="sunset">Sunset</option><option value="slate">Slate</option><option value="custom">Custom color</option></select></label>
+ <label for="defaultCardTheme">Default theme<select id="defaultCardTheme"><option value="random">Random preset</option><option value="default">White / Dark</option><option value="purple">Amethyst</option><option value="warm">Terracotta</option><option value="ocean">Ocean</option><option value="forest">Forest</option><option value="sunset">Sunset</option><option value="slate">Slate</option><option value="custom">Custom color</option></select></label>
  <label for="defaultCardThemeColor" class="default-theme-color" hidden>Custom color<input id="defaultCardThemeColor" type="color" value="#747b83" title="Default custom color for new cards"></label>
  <p class="settings-note">Applies to new cards and Markdown imports. Existing cards keep their font and theme.</p>
   </div>
@@ -235,7 +235,7 @@
  <div class="editorhead"><div><div class="etitle" id="editorTitle">Markdown source</div><div class="esub">Use the same source as a readable card or a Markmap</div></div><button class="tool" id="close" title="Close editor (Esc)" aria-label="Close editor"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button></div>
  <textarea id="source" spellcheck="false" aria-label="Markdown source"></textarea>
  <div class="map-options" id="mapOptions">
-  <label>Color <input type="color" id="editorCardColor" aria-label="Card color"><select id="mapColor" aria-label="Color presets"><option value="default">Midnight</option><option value="purple">Amethyst</option><option value="warm">Terracotta</option><option value="ocean">Ocean</option><option value="forest">Forest</option><option value="sunset">Sunset</option><option value="slate">Slate</option></select></label>
+  <label>Color <input type="color" id="editorCardColor" aria-label="Card color"><select id="mapColor" aria-label="Color presets"><option value="default">Default</option><option value="purple">Amethyst</option><option value="warm">Terracotta</option><option value="ocean">Ocean</option><option value="forest">Forest</option><option value="sunset">Sunset</option><option value="slate">Slate</option></select></label>
   <label>Font <select id="mapFont"><option value="modern">Modern</option><option value="editorial">Editorial</option><option value="geometric">Geometric</option><option value="humanist">Humanist</option><option value="mono">Mono</option><option value="rounded">Rounded</option><option value="handwritten">Handwritten</option></select></label>
  </div>
  <div class="editorfoot"><button class="cancel" id="cancel">Cancel</button><button class="apply" id="applyCard">Place card</button><button class="apply map-apply" id="applyMap">Place map</button></div>
