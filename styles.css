@@ -1356,11 +1356,8 @@ body.dark .card .cardactions [data-card-color-button]{color:var(--card-accent-da
 /* Do not invalidate the overview bitmap as cards cross viewport boundaries. */
 #world[data-overview-render="true"] .card.offscreen{visibility:visible;pointer-events:auto}
 
-/* Lock descendant raster scales too: the world hint alone does not cache
-   cards that Chromium promotes into separate overlapping layers. */
-#world[data-bitmap-cache="true"] .card{will-change:transform}
-/* Keep the SVG and its foreignObject labels together in a stable card layer. */
-#world[data-bitmap-cache="true"] .map-card{will-change:transform}
+/* Keep the overview as one composited surface. Promoting each card separately
+   can exhaust browser compositor layers and make cards disappear in large boards. */
 /* Promote only the active Markmap camera group while its SVG transform moves. */
 .card.map-card.selected .map-pane>svg>g{will-change:transform}
 /* Branch thickness changes without re-laying out the map or touching zoom. */
@@ -1503,8 +1500,9 @@ body.dark .card .cardactions>[data-delete]:hover{color:#ff9c9c;background:color-
  border-radius:8px;background:color-mix(in srgb,var(--paper) 97%,var(--ink) 3%);color:var(--ink);
  box-shadow:none!important;filter:none;line-height:1.6
 }
-.cardbody pre.line-numbered .code-line{padding-left:3.6em;min-height:1.6em}
+.cardbody pre.line-numbered .code-line{padding-left:3.6em;min-height:0;line-height:var(--card-code-line-height,1.5)}
 .cardbody pre.line-numbered .code-line::before{top:.08em;left:0;width:2.7em;color:color-mix(in srgb,var(--muted) 76%,transparent);font-size:.86em}
+.cardbody pre.line-numbered .code-line::after{content:"\200b"}
 body.dark .cardbody pre.line-numbered{background:color-mix(in srgb,var(--paper) 96%,#000 4%);border-color:color-mix(in srgb,var(--ink) 16%,transparent);color:var(--ink)}
 
 /* Editor-style overview ruler for the selected tall card in reading view. */

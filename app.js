@@ -74,12 +74,19 @@ function updateOverviewRendering(){
  // Hysteresis prevents toggling rendering modes around one zoom threshold.
  const animating=!!state.raf;
  const next=state.overviewActive||(animating?overviewRendering:state.scale<(overviewRendering?.6:.45));
+ if(state.overviewActive&&world.dataset.overviewRender!=='true'){
+  world.dataset.overviewRender='true';
+  for(const n of state.notes)n.el.classList.remove('offscreen');
+ }
  // Free-form zoom still needs culling for distant cards. Only a fitted
  // overview suspends geometry observation, since it shows the whole board.
  const pauseCulling=state.overviewActive||animating;
  if(pauseCulling!==overviewCullingPaused){
   overviewCullingPaused=pauseCulling;
-  if(pauseCulling){cardVisibility?.disconnect();if(state.overviewActive)world.dataset.overviewRender='true'}
+  if(pauseCulling){
+   cardVisibility?.disconnect();
+   if(state.overviewActive)world.dataset.overviewRender='true';
+  }
   else{
    // Cull at the final camera BEFORE releasing cached rasters. Waiting for
    // the observer's next delivery first repainted the entire large canvas.
@@ -111,6 +118,15 @@ function setReadingProgress(fraction){
  if(range<=0)return;
  const y=24-n.y*scale-Math.max(0,Math.min(1,fraction))*range;
  queueCamera(state.x,y,scale);
+}
+function focusedCardVerticalBounds(n=state.selected,scale=state.targetScale){
+ if(!n||n.type==='map'||state.overviewActive||state.spaceFocusStep!==2||state.hand)return null;
+ const top=24-n.y*scale,bottom=innerHeight-24-(n.y+n.el.offsetHeight)*scale;
+ return [Math.min(top,bottom),Math.max(top,bottom)];
+}
+function limitFocusedCardVertical(y){
+ const bounds=focusedCardVerticalBounds();
+ return bounds?Math.max(bounds[0],Math.min(bounds[1],y)):y;
 }
 function updateReadingProgress(){
  const n=state.selected;
@@ -838,6 +854,7 @@ function closeGlobalSettings(){
 }
 function toggleGlobalSettings(){
  if(!globalSettings.hidden){closeGlobalSettings();return}
+ globalSettings.querySelectorAll('details.settings-section').forEach(section=>{section.open=false});
  closeCardMenu();globalSettings.hidden=false;settingsButton.setAttribute("aria-expanded","true");
  showControls();($("#defaultSettings").open?defaultCardFont:$("#defaultSettings summary")).focus({preventScroll:true});
 }
@@ -2607,12 +2624,6 @@ indexResize.addEventListener('pointerup',finishIndexResize);
 indexResize.addEventListener('pointercancel',finishIndexResize);
 indexResize.addEventListener('lostpointercapture',finishIndexResize);
 window.addEventListener('blur',finishIndexResize);
-indexResize.addEventListener('keydown',e=>{
- const {min,max}=indexWidthLimits(),step=e.shiftKey?40:20;
- const width=e.key==='ArrowLeft'?indexWidth-step:e.key==='ArrowRight'?indexWidth+step:e.key==='Home'?min:e.key==='End'?max:null;
- if(width===null)return;
- e.preventDefault();e.stopPropagation();setIndexWidth(width,true);
-});
 window.addEventListener('resize',()=>setIndexWidth(indexWidth));
 $("#toggleIndex").onclick=()=>setIndexOpen($("#cardIndex").hidden);
 $("#closeIndex").onclick=()=>{setIndexOpen(false);$("#toggleIndex").focus()};
@@ -3202,7 +3213,7 @@ function scheduleWheelFrame(){
  if(wheelFrame)return;
  wheelFrame=requestAnimationFrame(()=>{
   wheelFrame=0;
-  const x=state.targetX-panWheelX,y=state.targetY-panWheelY;
+  const x=state.targetX-panWheelX,y=limitFocusedCardVertical(state.targetY-panWheelY);
   panWheelX=panWheelY=0;
   queueCamera(x,y,state.targetScale,48);
  });
@@ -4237,7 +4248,7 @@ window.addEventListener("keydown",e=>{
    if(body&&body.scrollHeight>body.clientHeight+1){
     body.scrollBy({top:direction*body.clientHeight*.9,behavior:'auto'});
    }else{
-    state.targetY-=direction*innerHeight*.9;animate();
+    state.targetY=limitFocusedCardVertical(state.targetY-direction*innerHeight*.9);animate();
    }
    return;
  }
@@ -4256,6 +4267,7 @@ window.addEventListener("keydown",e=>{
    const distance=innerHeight*.36;
    if(e.key==="ArrowUp")state.targetY+=distance;
    else state.targetY-=distance;
+   state.targetY=limitFocusedCardVertical(state.targetY);
    animate();
    return;
  }

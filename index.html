@@ -78,7 +78,7 @@
 </div>
 
 <aside class="card-index" id="cardIndex" aria-label="Card index">
- <div id="indexResize" class="index-resize" role="separator" tabindex="0" aria-label="Resize card index" aria-orientation="vertical" aria-valuemin="200" aria-valuemax="520" aria-valuenow="260" title="Drag to resize index; arrow keys adjust width"></div>
+ <div id="indexResize" class="index-resize" role="separator" tabindex="0" aria-label="Resize card index" aria-orientation="vertical" aria-valuemin="200" aria-valuemax="520" aria-valuenow="260" title="Drag to resize index"></div>
  <header><h2>Card index <span id="indexCount">0</span></h2><button type="button" id="indexViewFlip" data-index-view="palette" aria-label="Switch to palette view" title="Switch to palette view" aria-pressed="false"></button><button id="closeIndex" aria-label="Close card index" title="Close index (Esc)"><svg class="index-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6M20 4v16"/></svg></button></header>
  <label class="canvas-search"><span>Search canvas</span><input id="canvasSearch" type="search" placeholder="Titles or content…" autocomplete="off" aria-keyshortcuts="Control+F Meta+F"></label>
  <p id="searchStatus" role="status" hidden></p>
@@ -94,7 +94,7 @@
 
 <section id="globalSettings" class="global-settings" role="dialog" aria-labelledby="globalSettingsTitle" hidden>
  <header><h2 id="globalSettingsTitle">Global settings</h2><button type="button" id="closeGlobalSettings" aria-label="Close global settings">×</button></header>
- <details class="settings-section" id="defaultSettings" open>
+ <details class="settings-section" id="defaultSettings">
   <summary>New card defaults</summary>
   <div class="settings-content">
  <label class="default-font-label" for="defaultCardFont">Default font<select id="defaultCardFont"></select></label>
@@ -221,11 +221,6 @@
     <div><kbd>Home / End</kbd><span>Focus the first / last visible list entry</span></div>
     <div><kbd>Alt + ↑ / ↓</kbd><span>Reorder the card when its drag handle is focused</span></div>
     <div><kbd>Tab</kbd><span>Close the index when an entry is focused</span></div>
-   </div></details>
-   <details class="help-group"><summary>Index width — resize edge focused</summary><div class="help-rows">
-    <div><kbd>← / →</kbd><span>Narrow / widen the index by 20 pixels</span></div>
-    <div><kbd>Shift + ← / →</kbd><span>Narrow / widen by 40 pixels</span></div>
-    <div><kbd>Home / End</kbd><span>Set the smallest / largest index width</span></div>
    </div></details>
   </div>
  </section>
