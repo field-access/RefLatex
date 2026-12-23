@@ -70,11 +70,16 @@ body.canvas-panning #canvas::before,body.canvas-panning #canvas::after{animation
 #world{position:absolute;left:0;top:0;width:1px;height:1px;transform-origin:0 0;will-change:auto}
 /* Hide offscreen paint while retaining dimensions for navigation and layout. */
 .card.offscreen{visibility:hidden;pointer-events:none}
+.card.layout-moving{transition:left .28s cubic-bezier(.2,.8,.2,1),top .28s cubic-bezier(.2,.8,.2,1)}
 .card{
  position:absolute;width:500px;min-width:300px;max-width:1200px;
  background:var(--paper);border:1px solid #cbc7be;border-radius:16px;
  z-index:3;contain:layout style;
 }
+/* Reading focus scrolls inside the card while keeping its canvas geometry still. */
+.card:has(>.cardbody.reading-scroll){height:var(--reading-card-height)}
+.card>.cardbody.reading-scroll{max-height:var(--reading-body-max-height);overflow-x:hidden;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:none;-ms-overflow-style:none}
+.card>.cardbody.reading-scroll::-webkit-scrollbar{width:0;height:0;display:none}
 .map-card{
  width:960px;max-width:1600px;min-width:300px;height:640px;min-height:320px;
  background:var(--paper);overflow:hidden;
@@ -130,6 +135,9 @@ body.dark .map-card .markmap-node pre{
  border-color:color-mix(in srgb,var(--code-accent) 30%,#ffffff18)
 }
 .map-card .map-loading{display:grid;place-items:center;height:100%;color:var(--muted);font-size:12px}
+.map-card .map-deferred{align-content:center;gap:12px;text-align:center;padding:18px}
+.map-card .map-deferred button{border:1px solid color-mix(in srgb,var(--ink) 15%,transparent);border-radius:8px;padding:7px 12px;background:color-mix(in srgb,var(--paper) 82%,var(--ink) 4%);color:var(--ink);font:500 12px var(--ui-font);cursor:pointer}
+.map-card .map-deferred button:hover{background:color-mix(in srgb,var(--paper) 70%,var(--ink) 9%)}
 .map-card .map-error{padding:24px;color:#a34a42;font:12px/1.5 ui-monospace,monospace}
 .map-card .map-title{pointer-events:none}
 .map-card .cardactions{top:3px}
@@ -419,7 +427,7 @@ body.controls-hidden .hint{
 body.controls .hint{opacity:1;pointer-events:auto}
 .help-backdrop{
  position:fixed;z-index:300;inset:0;display:grid;place-items:center;padding:20px;
- background:#11182780;backdrop-filter:blur(5px);-webkit-backdrop-filter:blur(5px)
+ background:#2a282480
 }
 .help-backdrop[hidden]{display:none}
 .help-dialog{
@@ -804,6 +812,8 @@ body.dark .card .cardactions select option,body.dark .map-options select option{
 .toolbar .divider{width:24px;margin:2px auto}
 .zoom{padding:4px;gap:3px}
 .zoom button{height:27px;padding:0 8px;font-family:Manrope,Inter,ui-sans-serif,system-ui,sans-serif}
+.zoom .zoom-divider{width:1px;height:18px;background:color-mix(in srgb,currentColor 16%,transparent);margin:0 3px}
+.zoom button:disabled{opacity:.36;cursor:default;background:transparent}
 .toolbar .tool,.cardactions select,.map-options select,.editor,.context,.help-dialog{
  font-family:Manrope,Inter,ui-sans-serif,system-ui,sans-serif
 }
@@ -1204,47 +1214,59 @@ body.dark .card-index[data-view="palette"] .index-entry{--tile-accent:var(--card
 .card-index nav .index-edit button[type="submit"]{background:var(--ink);color:var(--paper);border-color:transparent}
 @media(prefers-reduced-motion:reduce){.index-row{transition:none}}
 
-/* Stable header geometry keeps selection from moving the reading surface. */
+/* Minimal card chrome: content first, controls only when needed. */
 body,.toolbar,.zoom,.editor,.context,.help,.card-index,.custom-select-menu{font-family:var(--ui-font)}
 button,input,select,textarea{font-family:inherit}
-.card{--header-height:56px;container-type:inline-size}
-.card,.card[data-map-color="default"]{border-radius:4px;box-shadow:none}
-.card.selected{outline:none;box-shadow:none}
-.card .cardbar,.card:not(.has-title) .cardbar,.card.selected.has-title .cardbar,.card.selected:not(.has-title) .cardbar{display:flex;align-items:flex-start;gap:12px;padding:4px 12px 0;box-sizing:border-box;height:var(--header-height);border-radius:4px 4px 0 0;background:var(--paper)!important;border-bottom:1px solid color-mix(in srgb,var(--ink) 9%,transparent)!important}
-.card.has-title .map-title{position:static;flex:1;min-width:0;width:0;max-width:none;font:500 12px/16px var(--ui-font);letter-spacing:0}
+.card{--header-height:24px;container-type:inline-size}
+.card,.card[data-map-color="default"]{border-radius:6px;box-shadow:none}
+.card.selected{outline:none;box-shadow:0 0 0 1px color-mix(in srgb,var(--ink) 10%,transparent)}
+.card .cardbar,.card:not(.has-title) .cardbar,.card.selected.has-title .cardbar,.card.selected:not(.has-title) .cardbar{display:flex;align-items:center;gap:8px;padding:0 10px;box-sizing:border-box;min-height:var(--header-height);height:auto;border-radius:6px 6px 0 0;background:transparent!important;border-bottom:0!important;cursor:grab}
+.card:not(.has-title) .cardbar{min-height:10px;padding-top:2px}
+.card.selected .cardbar{background:color-mix(in srgb,var(--ink) 2%,transparent)!important}
+.card.has-title .map-title{position:static;flex:1;min-width:0;width:0;max-width:none;padding:3px 0 0;font:600 12px/18px var(--ui-font);letter-spacing:0;color:var(--ink);opacity:.88;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .card.has-title .map-title::after{display:none}
-.card .cardactions,.card.selected .cardactions,.card.selected.has-title .cardactions,.card:not(.has-title) .cardactions,.card.selected:not(.has-title) .cardactions{display:flex;top:26px;left:12px;right:12px;height:24px;gap:2px;justify-content:flex-start;flex-wrap:nowrap}
-.card .cardactions{visibility:hidden}
-.card.selected .cardactions{visibility:visible}
+.card .card-timestamp{padding-top:3px;font:10px/18px var(--ui-font,Inter,sans-serif);color:var(--muted);opacity:.72}
+.card:not(.has-title) .card-timestamp{display:none}
+/* Actions float over content so they don't steal reading space. */
+.card .cardactions,.card.selected .cardactions,.card.selected.has-title .cardactions,.card:not(.has-title) .cardactions,.card.selected:not(.has-title) .cardactions{display:none;position:absolute;top:6px;left:8px;right:8px;z-index:12;min-height:28px;height:auto;padding:4px 6px;gap:3px;align-items:center;justify-content:flex-start;flex-wrap:wrap;border:1px solid color-mix(in srgb,var(--ink) 8%,transparent);border-radius:8px;background:var(--paper);box-shadow:0 4px 14px #0000000d}
+.card.selected .cardactions,.card:hover .cardactions,.card:focus-within .cardactions{display:flex!important}
 .card .cardactions>.custom-select{height:24px}
-.card .cardactions .custom-select[data-control="theme"]{width:76px}
-.card .cardactions .custom-select[data-control="font"],.card .cardactions .custom-select[data-control="map-font"]{width:116px}
-.card .cardactions .custom-select[data-control="size"]{width:52px;margin-right:auto}
-.custom-select-trigger{height:28px!important;border-radius:3px!important;box-shadow:none;font:400 11px/1.2 var(--ui-font)!important}
+.card .cardactions .custom-select[data-control="theme"]{width:72px}
+.card .cardactions .custom-select[data-control="font"],.card .cardactions .custom-select[data-control="map-font"]{width:104px}
+.card .cardactions .custom-select[data-control="size"]{width:52px}
+.custom-select-trigger{height:24px!important;border-radius:4px!important;box-shadow:none;font:400 10px/1.2 var(--ui-font)!important}
 .card .custom-select-trigger{height:24px!important;padding:0 5px!important;border:0!important;background:transparent!important;color:var(--muted)!important;transition:background-color .12s ease,color .12s ease}
 .card .custom-select-trigger:hover,.card .custom-select.menu-open .custom-select-trigger{background:color-mix(in srgb,var(--ink) 6%,transparent)!important;color:var(--ink)!important}
 .card .custom-select-chevron{flex-basis:8px;width:8px;height:8px;opacity:.55}
-.card .cardactions>button{flex:0 0 24px;width:24px;height:24px;border-radius:3px;color:var(--muted)}
+.card .cardactions>button{flex:0 0 24px;width:24px;height:24px;border-radius:4px;color:var(--muted)}
 .card .cardactions>button:hover{background:color-mix(in srgb,var(--ink) 6%,transparent);color:var(--ink)}
-.map-card .cardbody,.map-card:not(.has-title) .cardbody,.map-card.selected.has-title .cardbody,.map-card.selected:not(.has-title) .cardbody{height:calc(100% - var(--header-height))}
+.card .cardactions>[data-delete]{margin-left:auto}
+/* Body uses the full card; header is only a thin affordance. */
+.card:not(.map-card) .cardbody{min-height:24px;scrollbar-width:none;-ms-overflow-style:none;padding-top:36px}
+.card:not(.map-card):not(.has-title) .cardbody{padding-top:44px}
+.card:not(.map-card) .cardbody::-webkit-scrollbar{width:0;height:0;display:none}
+.map-card .cardbody,.map-card:not(.has-title) .cardbody,.map-card.selected.has-title .cardbody,.map-card.selected:not(.has-title) .cardbody{height:calc(100% - var(--header-height));min-height:0}
 .card .resize.right{top:16px;bottom:16px;width:14px;touch-action:none;z-index:9;right:0}
 .card .resize.right::after{display:none}
 .card .resize:hover::after{background:color-mix(in srgb,var(--ink) 24%,transparent)}
+/* Zen mode (B): hide chrome and let content fill the card. */
+body.toolbar-hidden .cardbar{display:flex!important;background:transparent!important;border-bottom:0!important;min-height:20px;height:auto;padding:1px 10px 0!important}
+body.toolbar-hidden .card .cardactions{display:none!important}
+body.toolbar-hidden .card{--header-height:20px}
+body.toolbar-hidden .card .cardbody{padding-top:10px!important}
+body.toolbar-hidden .map-card .cardbody{height:calc(100% - 20px)!important;padding-top:0}
 @container(max-width:620px){
- .card .cardbar,.card:not(.has-title) .cardbar,.card.selected.has-title .cardbar,.card.selected:not(.has-title) .cardbar{height:78px}
- .card .cardactions,.card.selected .cardactions,.card.selected.has-title .cardactions,.card:not(.has-title) .cardactions,.card.selected:not(.has-title) .cardactions{display:grid;grid-template-columns:24px 24px minmax(54px,.8fr) minmax(70px,1.3fr) 48px;grid-template-rows:24px 24px;gap:2px;height:50px}
- .card .cardactions>.custom-select{width:100%!important;margin:0!important}
- .card .cardactions>[data-map-open],.card .cardactions>[data-card-open],.card .cardactions>[data-card-pdf],.card .cardactions>[data-edit],.card .cardactions>[data-delete]{position:absolute;bottom:0}
- .card .cardactions>[data-map-open]{right:104px}
- .card .cardactions>[data-card-open]{right:78px}
- .card .cardactions>[data-card-pdf]{right:52px}
- .card .cardactions>[data-edit]{right:26px}
- .card .cardactions>[data-delete]{right:0}
- .card .cardactions>.map-branch-controls{position:absolute;bottom:0;left:0}
- .map-card .cardbody,.map-card:not(.has-title) .cardbody,.map-card.selected.has-title .cardbody,.map-card.selected:not(.has-title) .cardbody{height:calc(100% - 78px)}
+ .card .cardactions{gap:2px;padding:3px 4px}
+ .card .cardactions .custom-select[data-control="font"],.card .cardactions .custom-select[data-control="map-font"]{width:76px}
+ .card .cardactions .custom-select[data-control="theme"]{width:52px}
+ .card .cardactions .custom-select[data-control="size"]{width:44px}
+ .card .cardactions>button{flex:0 0 20px;width:20px}
 }
-.card.card-window .cardbar{height:26px}
-.card.card-window:not(.has-title) .cardbar{height:0;border:0!important}
+@container(max-width:420px){
+ .card:not(.map-card) .cardbody{padding-top:78px}
+}
+.card.card-window .cardbar{min-height:18px}
+.card.card-window:not(.has-title) .cardbar{height:0;min-height:0;border:0!important;padding:0}
 .card.map-window .cardbody{height:100%}
 
 /* Quiet icon buttons with a single optical size across the interface. */
@@ -1266,7 +1288,7 @@ body:not(.dark) .card[data-map-color="default"] .cardbar{background:#f7f8fa;bord
 body:not(.dark) .card[data-map-color="default"] .map-pane{background:#fff;color:#272622}
 .card[data-font-size="160"] .cardbody{--card-font-scale:1.6}
 
-@container(max-width:550px){.card:not(.map-card) .cardbody{padding:16px 22px 22px}}
+@container(max-width:550px){.card:not(.map-card) .cardbody{padding:16px 22px 22px;padding-top:44px}}
 .text-highlighter{position:fixed;z-index:320;display:flex;align-items:center;gap:4px;padding:5px 6px;border:1px solid var(--border);border-radius:7px;background:var(--paper);color:var(--ink);box-shadow:0 2px 8px #0002;font:11px var(--ui-font)}
 .text-highlighter[hidden]{display:none}
 .highlight-swatch{width:18px;height:18px;padding:0;border:1px solid #0002;border-radius:4px;background:var(--highlight-color);cursor:pointer}
@@ -1303,28 +1325,34 @@ body.dark .cardbody .card-equation-highlight[data-highlight="theme"]{--highlight
 
 /* Saved card creation time and lightweight index groups. */
 .card .card-timestamp{position:static;flex:0 0 auto;margin-left:auto;font:10px/16px var(--ui-font,Inter,sans-serif);color:var(--muted);white-space:nowrap;opacity:.8}
-.index-group-header{grid-column:1/-1;display:flex;align-items:center;gap:6px;margin:8px 0 3px;padding:5px 7px;border-left:3px solid var(--group-color);background:color-mix(in srgb,var(--group-color) 12%,transparent);border-radius:3px}
-.index-group-header input:not([type="color"]){width:0;flex:1;min-width:0;background:transparent;border:0;color:var(--ink);font:400 12px/20px Inter,sans-serif}
+.index-group-header{grid-column:1/-1;display:flex;align-items:center;gap:8px;margin:10px 2px 4px;padding:6px 8px;border:1px solid var(--border);border-left:3px solid var(--group-color,#8a9097);background:transparent;border-radius:8px;position:relative}
+.index-group-header input:not([type="color"]){width:0;flex:1;min-width:0;background:transparent;border:0;color:var(--ink);font:500 12px/20px var(--ui-font)}
 .index-group-header input[type="color"]{width:20px;height:20px;padding:0;border:0;background:transparent;cursor:pointer}
 .index-group-header button{padding:0;width:20px;border:0;background:transparent;color:var(--muted);cursor:pointer;font-size:16px}
 .index-ungrouped{font-size:11px;color:var(--muted);border:0;background:transparent}
 .index-entry[data-group-id]{border-left:2px solid var(--group-color)}
-.index-entry.group-picked{background:color-mix(in srgb,var(--group-color,var(--ink)) 18%,transparent)!important}
+.index-entry.group-picked{background:color-mix(in srgb,var(--group-color,var(--accent)) 14%,var(--paper))!important;box-shadow:inset 3px 0 0 var(--group-color,var(--accent))!important;border-radius:6px}
+#cardIndex[data-view="list"] .index-entry.group-picked,
+body:not(.dark) #cardIndex[data-view="list"] .index-entry.group-picked{background-color:color-mix(in srgb,var(--group-color,var(--accent)) 14%,var(--paper))!important;box-shadow:inset 3px 0 0 var(--group-color,var(--accent))!important}
+#cardIndex[data-view="palette"] .index-entry.group-picked{outline:2px solid var(--group-color,var(--accent));outline-offset:-2px}
+#cardIndex[data-view="list"] .index-entry.group-picked>.index-row,
+body:not(.dark) #cardIndex[data-view="list"] .index-entry.group-picked>.index-row{background-color:color-mix(in srgb,var(--group-color,var(--accent)) 16%,var(--paper))!important}
+.card-index .index-group-header.group-picked{background:color-mix(in srgb,var(--group-color) 12%,var(--paper))!important;box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--group-color) 35%,transparent)!important}
 .card-index[data-view="palette"] .index-entry{position:relative}
 
-.index-group-header{position:relative;background:color-mix(in srgb,var(--group-color) 22%,var(--paper))}
+.index-group-header{position:relative}
 .card-index nav .index-group-toggle{display:grid;place-items:center;flex:0 0 18px;width:18px;height:22px}
 .index-group-toggle .icon{width:12px;height:12px;transform:rotate(90deg)}
 .index-group-toggle[aria-expanded="false"] .icon{transform:rotate(0deg)}
-.index-group-count{font:10px var(--ui-font);color:var(--muted)}
+.index-group-count{font:10px var(--ui-font);color:var(--muted);padding:2px 6px;border-radius:999px;background:color-mix(in srgb,var(--ink) 4%,transparent);cursor:pointer}
 .index-group-options{flex:0 0 22px}
 .index-group-options summary{list-style:none;cursor:pointer;text-align:center;font-size:18px;line-height:22px;color:var(--muted)}
 .index-group-options summary::-webkit-details-marker{display:none}
-.index-group-menu{position:absolute;right:0;top:100%;z-index:10;display:flex;align-items:center;gap:12px;padding:10px;background:var(--paper);border:1px solid var(--border);border-radius:5px;box-shadow:0 3px 10px #0002}
+.index-group-menu{position:absolute;right:0;top:calc(100% + 6px);z-index:10;display:flex;align-items:center;gap:10px;padding:8px 10px;background:var(--paper);border:1px solid var(--border);border-radius:8px;box-shadow:0 4px 12px #00000010}
 .index-group-menu label{display:flex;align-items:center;gap:10px;white-space:nowrap;font:11px var(--ui-font)}
-.card-index .index-entry[data-group-id]{background:color-mix(in srgb,var(--group-color) 16%,var(--paper))}
-#cardIndex[data-view="palette"] .index-entry[data-group-id]{--tile-accent:var(--group-color);background:color-mix(in srgb,var(--group-color) 28%,var(--paper));border-color:color-mix(in srgb,var(--group-color) 65%,var(--border))}
-#cardIndex[data-view="palette"] .index-entry[data-group-id]:has([aria-current="true"]){background:color-mix(in srgb,var(--group-color) 40%,var(--paper));box-shadow:inset 0 0 0 1px var(--group-color)}
+.card-index .index-entry[data-group-id]{background:transparent}
+#cardIndex[data-view="palette"] .index-entry[data-group-id]{--tile-accent:var(--group-color);background:var(--paper);border-color:color-mix(in srgb,var(--group-color) 45%,var(--border))}
+#cardIndex[data-view="palette"] .index-entry[data-group-id]:has([aria-current="true"]){background:color-mix(in srgb,var(--ink) 3%,var(--paper));box-shadow:inset 0 0 0 1px var(--group-color)}
 .card-index .index-group-drop{outline:2px solid var(--group-color,var(--accent));outline-offset:1px}
 
 .cardactions input[data-card-color]{flex:0 0 26px;width:26px;height:26px;padding:3px;border:1px solid var(--border);border-radius:4px;background:transparent;cursor:pointer}
@@ -1335,7 +1363,7 @@ body.dark .card[data-custom-color="true"]{--map-surface:color-mix(in srgb,var(--
 body.dark .card[data-custom-color="true"] .cardbar{background:color-mix(in srgb,var(--custom-card-color) 24%,#181b22);border-bottom-color:color-mix(in srgb,var(--custom-card-color) 35%,#343740)}
 
 
-.card-index .index-group-header.group-picked{box-shadow:inset 0 0 0 1px var(--group-color)}
+.card-index .index-group-header.group-picked{box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--ink) 12%,transparent);background:color-mix(in srgb,var(--ink) 3%,transparent)}
 
 .index-group-header[hidden]{display:none!important}
 
@@ -1376,16 +1404,16 @@ body.dark .card .cardactions [data-card-color-button]{color:var(--card-accent-da
 .card-index[data-view="list"] .index-entry{margin:3px 0;border-radius:6px}
 .card-index[data-view="list"] .index-row{margin:0;padding:1px 3px;border-radius:6px;transition:transform 130ms ease,background-color 130ms ease,box-shadow 130ms ease}
 .card-index[data-view="list"] nav button[data-card-id] span{font-size:12px;line-height:1.45}
-.card-index .index-group-header{margin-top:10px;padding:6px 7px;border-radius:5px;transition:background-color 130ms ease,box-shadow 130ms ease}
-.card-index .index-group-header input:not([type="color"]){font-family:var(--ui-font);font-size:11px;letter-spacing:.01em}
+.card-index .index-group-header{margin-top:10px;padding:6px 8px;border-radius:8px;transition:background-color 130ms ease,border-color 130ms ease}
+.card-index .index-group-header input:not([type="color"]){font-family:var(--ui-font);font-size:12px;letter-spacing:0}
 .card-index[data-view="palette"] .index-entry{transition:transform 130ms ease,background-color 130ms ease,border-color 130ms ease,box-shadow 130ms ease}
 .card-index nav .index-subtopic{border-radius:4px;transition:transform 130ms ease,background-color 130ms ease}
 @media (hover:hover) and (pointer:fine){
  .card-index header button:hover{transform:translateY(-1px);background:color-mix(in srgb,var(--ink) 7%,transparent);color:var(--ink)}
- .card-index[data-view="list"] .index-entry:not(.index-dragging)>.index-row:hover{transform:translateY(-1px);background:color-mix(in srgb,var(--group-color,var(--accent)) 8%,var(--paper));box-shadow:0 2px 5px #00000012}
- .card-index[data-view="palette"] .index-entry:not(.index-dragging):hover{transform:translateY(-2px) scale(1.035);z-index:2;box-shadow:0 3px 7px #00000022,inset 0 0 0 1px color-mix(in srgb,var(--tile-accent) 35%,transparent)}
- .card-index .index-group-header:not(.index-ungrouped):hover{background:color-mix(in srgb,var(--group-color) 28%,var(--paper));box-shadow:0 2px 5px #00000010}
- .card-index nav .index-subtopic:hover{transform:translateX(2px);background:color-mix(in srgb,var(--group-color,var(--accent)) 10%,transparent)}
+ .card-index[data-view="list"] .index-entry:not(.index-dragging)>.index-row:hover{background:color-mix(in srgb,var(--ink) 4%,var(--paper))}
+ .card-index[data-view="palette"] .index-entry:not(.index-dragging):hover{z-index:2;box-shadow:0 2px 6px #00000014}
+ .card-index .index-group-header:not(.index-ungrouped):hover{background:color-mix(in srgb,var(--ink) 3%,var(--paper));box-shadow:none}
+ .card-index nav .index-subtopic:hover{transform:translateX(2px);background:color-mix(in srgb,var(--ink) 5%,transparent)}
 }
 @media (prefers-reduced-motion:reduce){
  .card-index header button,.card-index .index-row,.card-index .index-entry,.card-index .index-group-header,.card-index nav .index-subtopic{transition:none!important}
@@ -1396,7 +1424,7 @@ body.dark .card .cardactions [data-card-color-button]{color:var(--card-accent-da
 #cardIndex[data-view="palette"] .index-entry:has(.index-edit):hover{transform:none}
 
 /* Keep light-mode branch markers colored instead of white-on-white. */
-.map-card{--map-branch-lightness:44%}
+.map-card{--map-branch-lightness:48%}
 body.dark .map-card{--map-branch-lightness:70%}
 body:not(.dark) .map-card .markmap-link{opacity:1}
 body:not(.dark) .map-card .markmap-node circle{stroke-width:1.6px}
@@ -1405,18 +1433,16 @@ body:not(.dark) .map-card .markmap-node text,
 body:not(.dark) .map-card .markmap-node .markmap-foreign,
 body:not(.dark) .map-card .markmap-node foreignObject>div{color:#243047;fill:#243047}
 
-/* Let the map viewport take all remaining space, without header-height arithmetic. */
-.card.map-card{display:flex;flex-direction:column;--header-height:44px}
-.card.map-card .cardbar,.card.map-card.selected .cardbar{flex:0 0 auto;height:var(--header-height);padding:2px 8px 0;gap:8px;background:var(--map-surface,var(--paper))!important}
-.card.map-card .map-title{font-size:11px;line-height:15px}
-.card.map-card .card-timestamp{font-size:9px;line-height:15px}
-.card.map-card .cardactions,.card.map-card.selected .cardactions{top:18px;left:8px;right:8px}
+/* Let the map viewport take remaining space with minimal chrome. */
+.card.map-card{display:flex;flex-direction:column;--header-height:24px}
+.card.map-card .cardbar,.card.map-card.selected .cardbar{flex:0 0 auto;min-height:var(--header-height);height:auto;padding:0 8px;gap:8px;background:transparent!important;border-bottom:0!important}
+.card.map-card.has-title .cardbar,.card.map-card.selected.has-title .cardbar{padding-top:2px}
+.card.map-card .map-title{font-size:12px;line-height:18px}
+.card.map-card .card-timestamp{font-size:10px;line-height:18px}
 .card.map-card .cardbody{flex:1 1 0;min-height:0;height:auto!important;padding:0;margin:0}
 .card.map-card .map-pane{width:100%;height:100%}
-@container(max-width:620px){
- .card.map-card .cardbar,.card.map-card.selected .cardbar{height:70px}
- .card.map-card .cardactions,.card.map-card.selected .cardactions{top:18px}
-}
+body.toolbar-hidden .card.map-card{--header-height:20px}
+body.toolbar-hidden .card.map-card .cardbody{height:100%!important}
 .card .map-branch-controls button[data-map-wrap]{flex-basis:44px;width:44px;display:flex;align-items:center;justify-content:center;gap:2px;font:10px var(--ui-font);font-variant-numeric:tabular-nums}
 .card .map-branch-controls button[data-map-wrap] .icon{width:12px;height:12px}
 .map-card[data-map-style="cards"] .markmap-node foreignObject>div{border-radius:3px;outline:1px solid color-mix(in srgb,var(--card-accent) 22%,transparent);background:color-mix(in srgb,var(--card-accent) 6%,var(--map-surface,var(--paper)))}
@@ -1447,7 +1473,7 @@ body.dark .card.map-card .map-pane svg{--markmap-code-color:#e0dced;--markmap-co
 .card.map-card[data-map-style="cards"] .markmap-node[data-depth="1"] .markmap-foreign>div>div{--map-node-border:color-mix(in srgb,var(--map-node-accent) 60%,var(--map-surface));background:color-mix(in srgb,var(--map-node-accent) 22%,var(--paper));font-weight:500}
 .card.map-card[data-map-style="cards"] .markmap-node line{display:none}
 .card.map-card[data-map-style="cards"] .markmap-link{opacity:.9}
-.card.map-card[data-map-style="cards"] .markmap-node circle{fill:var(--map-surface,var(--paper))}
+.card.map-card[data-map-style="cards"] .markmap-node circle{fill:var(--map-surface,var(--paper));cursor:pointer;pointer-events:all;stroke-width:2px}
 .card.map-card[data-map-style="cards"] .markmap-node.markmap-fold circle{fill:color-mix(in srgb,var(--map-node-accent) 55%,var(--map-surface))}
 .card.map-card[data-map-style="minimal"] .markmap-foreign>div>div{padding:2px 0;border:0;background:transparent;box-shadow:none}
 .card.map-card[data-map-style="minimal"] .markmap-link{opacity:.72}
@@ -1516,8 +1542,6 @@ body.dark .cardbody pre.line-numbered{background:color-mix(in srgb,var(--paper) 
  background:color-mix(in srgb,var(--accent) 58%,var(--paper));box-shadow:0 1px 4px #0002;transition:width .12s ease,background-color .12s ease
 }
 .reading-progress:hover .reading-progress-thumb,.reading-progress:focus-visible .reading-progress-thumb{left:-4px;width:12px;background:var(--accent)}
-.reading-progress-mark{position:absolute;left:-2px;width:4px;height:2px;border-radius:2px;background:color-mix(in srgb,var(--ink) 32%,transparent)}
-.reading-progress-mark.code{left:-3px;width:6px;height:3px;background:var(--accent);box-shadow:0 0 0 1px color-mix(in srgb,var(--paper) 72%,transparent)}
 .reading-progress:focus-visible{outline:2px solid var(--accent);outline-offset:3px;border-radius:4px}
 body.dark .reading-progress-track{background:color-mix(in srgb,var(--paper) 14%,transparent)}
 body.dark .reading-progress-thumb{background:color-mix(in srgb,var(--accent) 70%,#20242c)}
@@ -1545,7 +1569,7 @@ body:not(.dark) #cardIndex[data-view="list"] .index-subtopics,
 body:not(.dark) #cardIndex[data-view="list"] .index-topic-children{background:transparent}
 body:not(.dark) #cardIndex[data-view="list"] .index-row:hover{background:#f5f6f7}
 body:not(.dark) #cardIndex[data-view="list"] .index-row:has([aria-current="true"]){background:#edf0f2;color:#444b52}
-body:not(.dark) #cardIndex .index-group-header{background:#f4f5f6;border-left-color:#c4c9ce;color:#555c63}
+body:not(.dark) #cardIndex .index-group-header{background:var(--paper);border-color:color-mix(in srgb,var(--ink) 10%,transparent);border-left-color:var(--group-color,#8a9097);color:var(--ink)}
 body:not(.dark) #cardIndex[data-view="list"] nav,
 body:not(.dark) #cardIndex[data-view="list"] .index-entry,
 body:not(.dark) #cardIndex[data-view="list"] .index-subtopics,
@@ -1611,3 +1635,377 @@ body.dark .map-card[data-map-color="slate"] .map-pane{background:#1b1c1d!importa
 body.dark .card[data-map-color="default"]{--paper:#1b1c1d;--ink:#e7e9eb;--map-surface:#1b1c1d;color:#e7e9eb;background:#1b1c1d!important;border-color:#383a3c!important}
 body.dark .card[data-map-color="default"] .cardbar{background:#252729!important;border-bottom-color:#383a3c!important}
 body.dark .map-card[data-map-color="default"] .map-pane{background:#1b1c1d!important;color:#e7e9eb}
+
+/* ============================================================
+   Card index — neumorphic soft-UI theme
+   Raised surfaces for resting items, inset surfaces for active
+   and input states, tactile controls, responsive in both views.
+   ============================================================ */
+.card-index{
+ --neu-bg:#eceae4;--neu-shadow:#cfcdc6;--neu-light:#ffffff;
+ --neu-ink:#2f3338;--neu-muted:#7c8288;--neu-accent:#747b83;
+ background:var(--neu-bg)!important;color:var(--neu-ink)!important;
+ border:1px solid color-mix(in srgb,var(--neu-light) 55%,transparent)!important;
+ border-radius:20px!important;
+ box-shadow:10px 10px 26px var(--neu-shadow),-10px -10px 26px var(--neu-light)!important;
+ font-family:var(--ui-font);overflow:hidden;
+}
+body.dark .card-index{
+ --neu-bg:#2a2e35;--neu-shadow:#1b1e24;--neu-light:#393e48;
+ --neu-ink:#e6e9ef;--neu-muted:#9aa2ad;--neu-accent:#9aa4b2;
+ border-color:color-mix(in srgb,var(--neu-light) 35%,transparent)!important;
+}
+.card-index header{padding:14px 14px 10px;gap:8px}
+.card-index h2{font-weight:600;color:var(--neu-ink)!important;letter-spacing:0}
+.card-index h2 span{
+ padding:3px 9px;border-radius:999px;background:var(--neu-bg)!important;
+ box-shadow:inset 2px 2px 5px var(--neu-shadow),inset -2px -2px 5px var(--neu-light);
+ color:var(--neu-muted);font-variant-numeric:tabular-nums;
+}
+.index-head-actions{display:flex;align-items:center;gap:8px;margin-left:auto}
+.card-index header button,.card-index nav .index-group-toggle,
+.card-index nav .index-expand,.card-index nav .index-reorder,.card-index nav .index-topic-expand,
+.index-group-options summary{
+ display:grid;place-items:center;flex:none;
+ background:var(--neu-bg)!important;border:1px solid color-mix(in srgb,var(--neu-light) 40%,transparent)!important;
+ border-radius:10px;box-shadow:4px 4px 9px var(--neu-shadow),-4px -4px 9px var(--neu-light)!important;
+ color:var(--neu-muted)!important;cursor:pointer;
+ transition:box-shadow .15s ease,transform .12s ease,color .15s ease;
+}
+.index-selection-bar button{
+ display:inline-flex;align-items:center;justify-content:center;flex:0 0 auto;
+ width:auto;min-width:0;padding:4px 10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+ background:var(--neu-bg)!important;border:1px solid color-mix(in srgb,var(--neu-light) 40%,transparent)!important;
+ border-radius:9px;box-shadow:3px 3px 6px var(--neu-shadow),-3px -3px 6px var(--neu-light)!important;
+ color:var(--neu-ink)!important;cursor:pointer;
+ transition:box-shadow .15s ease,transform .12s ease;
+}
+.index-selection-bar button:active{box-shadow:inset 2px 2px 5px var(--neu-shadow),inset -2px -2px 5px var(--neu-light)!important;transform:scale(.97)}
+.card-index header button:hover,.index-selection-bar button:hover,
+.card-index nav .index-group-toggle:hover,.card-index nav .index-reorder:hover,
+.index-group-options summary:hover{color:var(--neu-ink)!important}
+.card-index header button:active,.index-selection-bar button:active,
+.card-index nav .index-group-toggle:active,.index-group-options summary:active{
+ box-shadow:inset 3px 3px 7px var(--neu-shadow),inset -3px -3px 7px var(--neu-light)!important;transform:scale(.96)
+}
+.card-index header #indexGroup.active,.card-index header #indexGroupSelected{
+ color:var(--neu-ink)!important;box-shadow:inset 3px 3px 7px var(--neu-shadow),inset -3px -3px 7px var(--neu-light)!important
+}
+.card-index header #indexGroup{width:auto;padding:0 10px;font:600 11px var(--ui-font)}
+.card-index header #indexViewFlip{margin:0}
+.canvas-search{margin:0 14px 10px!important}
+.canvas-search span{color:var(--neu-muted);font-weight:500}
+.canvas-search input{
+ background:var(--neu-bg)!important;border:0!important;outline:none;
+ box-shadow:inset 4px 4px 9px var(--neu-shadow),inset -4px -4px 9px var(--neu-light)!important;
+ border-radius:12px;color:var(--neu-ink)!important;padding:10px 12px;font-size:12px;
+}
+.canvas-search input:focus{box-shadow:inset 4px 4px 9px var(--neu-shadow),inset -4px -4px 9px var(--neu-light),0 0 0 2px color-mix(in srgb,var(--neu-accent) 35%,transparent)!important}
+.index-selection-bar{
+ display:flex;align-items:center;gap:6px;margin:0 14px 10px;padding:6px 8px;
+ background:var(--neu-bg);border-radius:12px;
+ box-shadow:inset 4px 4px 9px var(--neu-shadow),inset -4px -4px 9px var(--neu-light);
+ font:500 11px var(--ui-font);color:var(--neu-muted);
+}
+.index-selection-bar[hidden]{display:none!important}
+.index-selection-bar span{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.index-selection-bar button{padding:5px 11px;font:600 11px var(--ui-font);min-height:26px}
+.index-resize::after{background:var(--neu-accent);border-radius:99px;width:3px;right:3px;opacity:.35}
+.index-resize:hover::after,.index-resize:focus-visible::after,body.index-resizing .index-resize::after{opacity:.75}
+/* List view: soft raised cards, inset for the active reading card. */
+#cardIndex[data-view="list"] #indexEntries{
+ padding:6px 12px 120px!important;background:transparent!important;scroll-padding-bottom:120px
+}
+#cardIndex[data-view="list"] .index-entry,
+body:not(.dark) #cardIndex[data-view="list"] .index-entry{
+ background:var(--neu-bg)!important;border:0!important;border-radius:14px;margin:7px 0!important;
+ box-shadow:5px 5px 12px var(--neu-shadow),-5px -5px 12px var(--neu-light)!important;
+ transition:box-shadow .15s ease,transform .15s ease;
+}
+#cardIndex[data-view="list"] .index-row,
+body:not(.dark) #cardIndex[data-view="list"] .index-row{
+ background:transparent!important;box-shadow:none!important;border-radius:14px;padding:2px 5px;transform:none!important
+}
+#cardIndex[data-view="list"] .index-row:hover,
+body:not(.dark) #cardIndex[data-view="list"] .index-row:hover{background:transparent!important}
+#cardIndex[data-view="list"] .index-entry:has([aria-current="true"]),
+body:not(.dark) #cardIndex[data-view="list"] .index-entry:has([aria-current="true"]){
+ box-shadow:inset 4px 4px 9px var(--neu-shadow),inset -4px -4px 9px var(--neu-light)!important
+}
+#cardIndex[data-view="list"] .index-row:has([aria-current="true"]),
+body:not(.dark) #cardIndex[data-view="list"] .index-row:has([aria-current="true"]),
+body.dark #cardIndex[data-view="list"] .index-row:has([aria-current="true"]){
+ background:transparent!important;color:var(--neu-ink)!important
+}
+#cardIndex[data-view="list"] .index-entry.group-picked,
+body:not(.dark) #cardIndex[data-view="list"] .index-entry.group-picked,
+#cardIndex[data-view="list"] .index-entry.group-picked>.index-row,
+body:not(.dark) #cardIndex[data-view="list"] .index-entry.group-picked>.index-row{
+ background:color-mix(in srgb,var(--group-color,var(--neu-accent)) 12%,var(--neu-bg))!important;
+ box-shadow:inset 4px 0 0 var(--group-color,var(--neu-accent)),4px 4px 11px var(--neu-shadow),-4px -4px 11px var(--neu-light)!important
+}
+#cardIndex[data-view="list"] .index-entry:has([aria-current="true"]).group-picked{
+ box-shadow:inset 4px 0 0 var(--group-color,var(--neu-accent)),inset 4px 4px 9px var(--neu-shadow),inset -4px -4px 9px var(--neu-light)!important
+}
+#cardIndex[data-view="list"] .index-entry[data-group-id]{border-left:0!important}
+#cardIndex[data-view="list"] .index-reorder{touch-action:none}
+/* Palette view: tactile square tiles with pressed active state. */
+.card-index[data-view="palette"] nav{gap:10px;padding:8px 14px 24px!important;background:transparent!important}
+.card-index[data-view="palette"] .index-entry,
+#cardIndex[data-view="palette"] .index-entry[data-group-id]{
+ --tile-accent:var(--group-color,var(--neu-accent));
+ background:var(--neu-bg)!important;border:0!important;border-radius:14px;
+ box-shadow:5px 5px 12px var(--neu-shadow),-5px -5px 12px var(--neu-light)!important;
+ overflow:visible;transition:box-shadow .15s ease,transform .15s ease;
+}
+.card-index[data-view="palette"] .index-entry:hover,
+#cardIndex[data-view="palette"] .index-entry[data-group-id]:hover{box-shadow:6px 6px 14px var(--neu-shadow),-6px -6px 14px var(--neu-light)!important;transform:none!important}
+.card-index[data-view="palette"] .index-entry:has([aria-current="true"]),
+body:not(.dark) #cardIndex[data-view="palette"] .index-entry:has([aria-current="true"]),
+#cardIndex[data-view="palette"] .index-entry[data-group-id]:has([aria-current="true"]){
+ box-shadow:inset 5px 5px 10px var(--neu-shadow),inset -5px -5px 10px var(--neu-light)!important
+}
+#cardIndex[data-view="palette"] .index-entry.group-picked{
+ box-shadow:inset 3px 0 0 var(--group-color,var(--neu-accent)),4px 4px 11px var(--neu-shadow),-4px -4px 11px var(--neu-light)!important
+}
+.card-index[data-view="palette"] .index-row>button[data-card-id]::before{font-weight:600;color:var(--neu-ink)}
+/* Group headers: soft inset rail with accent dot, count pill and menu. */
+.card-index .index-group-header,
+body:not(.dark) #cardIndex .index-group-header{
+ position:relative;display:flex;align-items:center;gap:7px;margin:14px 4px 6px!important;padding:7px 8px!important;
+ background:var(--neu-bg)!important;border:0!important;border-radius:13px;
+ box-shadow:inset 3px 3px 7px var(--neu-shadow),inset -3px -3px 7px var(--neu-light)!important;
+ color:var(--neu-ink)!important;
+}
+.card-index .index-group-header::before{
+ content:"";flex:0 0 8px;width:8px;height:8px;border-radius:50%;
+ background:var(--group-color,var(--neu-accent));
+ box-shadow:0 0 0 3px color-mix(in srgb,var(--group-color,var(--neu-accent)) 20%,transparent)
+}
+.card-index .index-group-header:not(.index-ungrouped):hover{box-shadow:inset 3px 3px 7px var(--neu-shadow),inset -3px -3px 7px var(--neu-light)!important}
+.card-index .index-group-header.group-picked{
+ box-shadow:inset 3px 0 0 var(--group-color),inset 3px 3px 7px var(--neu-shadow),inset -3px -3px 7px var(--neu-light)!important
+}
+.index-group-header input:not([type="color"]){color:var(--neu-ink)!important;font-weight:600;font-size:12px}
+.index-group-count{
+ background:var(--neu-bg)!important;border-radius:999px;
+ box-shadow:inset 2px 2px 5px var(--neu-shadow),inset -2px -2px 5px var(--neu-light);
+ color:var(--neu-muted)!important;
+}
+.index-group-options summary{width:24px;height:24px;font-size:14px;line-height:1}
+.index-group-menu{
+ background:var(--neu-bg)!important;border:0!important;border-radius:14px;padding:12px!important;
+ box-shadow:8px 8px 20px var(--neu-shadow),-6px -6px 16px var(--neu-light)!important;
+}
+.index-group-menu label{color:var(--neu-muted)!important}
+.index-group-ungroup{
+ padding:6px 10px;border:0;border-radius:9px;background:var(--neu-bg);color:var(--neu-ink);
+ box-shadow:3px 3px 7px var(--neu-shadow),-3px -3px 7px var(--neu-light);
+ font:500 11px var(--ui-font);cursor:pointer
+}
+.index-group-ungroup:active{box-shadow:inset 2px 2px 5px var(--neu-shadow),inset -2px -2px 5px var(--neu-light)}
+.index-ungrouped{border:0!important;box-shadow:none!important;background:transparent!important;padding-left:2px!important;color:var(--neu-muted)!important}
+.index-ungrouped::before{display:none}
+/* Subtopics and drag targets */
+.card-index nav button span{color:var(--neu-ink)!important}
+.card-index nav .index-subtopic{color:var(--neu-muted);border-radius:9px;padding:6px 8px}
+.card-index nav .index-subtopic:hover{background:color-mix(in srgb,var(--neu-ink) 6%,transparent)!important;color:var(--neu-ink)}
+.index-subtopics,.index-topic-children{border-left-color:color-mix(in srgb,var(--neu-ink) 10%,transparent)!important}
+.index-entry.index-drop-before::before,.index-entry.index-drop-after::after{
+ height:3px;background:var(--group-color,var(--neu-accent))!important;border-radius:99px;
+ box-shadow:0 0 8px color-mix(in srgb,var(--group-color,var(--neu-accent)) 55%,transparent)
+}
+.card-index .index-group-drop{
+ box-shadow:0 0 0 2px var(--group-color,var(--neu-accent)),inset 3px 3px 7px var(--neu-shadow)!important
+}
+.index-edit input{
+ background:var(--neu-bg)!important;border:0!important;border-radius:10px;
+ box-shadow:inset 3px 3px 7px var(--neu-shadow),inset -3px -3px 7px var(--neu-light)!important;
+ color:var(--neu-ink)!important
+}
+.card-index nav .index-edit button{background:var(--neu-bg)!important;border:0!important;box-shadow:3px 3px 7px var(--neu-shadow),-3px -3px 7px var(--neu-light)}
+.card-index nav .index-edit button[type="submit"]{background:var(--neu-ink)!important;color:var(--neu-bg)!important}
+.card-index>p{color:var(--neu-muted)!important}
+@media(max-width:700px){
+ .card-index{width:min(var(--index-width,240px),calc(100vw - 24px));left:12px;top:12px;max-height:calc(100dvh - 24px);border-radius:18px!important}
+ .card-index header{padding:12px 12px 8px}
+ .canvas-search,.index-selection-bar{margin-left:12px!important;margin-right:12px!important}
+}
+
+/* Index polish: tighter gutters, no shadow leakage, themed sub-indexes. */
+.card-index{
+ box-shadow:6px 6px 16px var(--neu-shadow),-6px -6px 16px var(--neu-light)!important
+}
+.card-index header{padding:10px 12px 6px}
+.card-index header button,.card-index nav .index-group-toggle,
+.index-group-options summary{width:24px;height:24px;border-radius:8px;box-shadow:3px 3px 6px var(--neu-shadow),-3px -3px 6px var(--neu-light)!important}
+.index-selection-bar button{height:24px;border-radius:8px;font:600 11px var(--ui-font)}
+.card-index header #indexGroup{width:24px;padding:0}
+.card-index header #indexGroup .index-icon{width:14px;height:14px;stroke-width:1.7}
+.canvas-search{margin:0 12px 7px!important}
+.canvas-search input{padding:8px 10px;border-radius:10px;box-shadow:inset 3px 3px 6px var(--neu-shadow),inset -3px -3px 6px var(--neu-light)!important}
+.index-selection-bar{margin:0 12px 7px;padding:4px 6px;border-radius:10px;box-shadow:inset 3px 3px 6px var(--neu-shadow),inset -3px -3px 6px var(--neu-light)}
+.index-selection-bar button{padding:3px 9px;min-height:22px;border-radius:7px}
+.card-index nav{scrollbar-width:none;-ms-overflow-style:none}
+.card-index nav::-webkit-scrollbar{width:0;height:0;display:none}
+.index-resize{width:5px}
+.index-resize::after{right:2px;width:2px;opacity:.25}
+/* Compact list: smaller raised tiles and tighter rhythm. */
+#cardIndex[data-view="list"] #indexEntries{padding:3px 8px 56px!important;scroll-padding-bottom:56px}
+#cardIndex[data-view="list"] .index-entry,
+body:not(.dark) #cardIndex[data-view="list"] .index-entry{
+ margin:4px 0!important;border-radius:11px;
+ box-shadow:3px 3px 7px var(--neu-shadow),-3px -3px 7px var(--neu-light)!important
+}
+#cardIndex[data-view="list"] .index-row{padding:1px 4px}
+#cardIndex[data-view="list"] .index-row>button[data-card-id]{padding:5px 3px}
+#cardIndex[data-view="list"] .index-entry:has([aria-current="true"]){
+ box-shadow:inset 3px 3px 6px var(--neu-shadow),inset -3px -3px 6px var(--neu-light)!important
+}
+#cardIndex[data-view="list"] .index-entry.group-picked,
+body:not(.dark) #cardIndex[data-view="list"] .index-entry.group-picked{
+ box-shadow:inset 3px 0 0 var(--group-color,var(--neu-accent)),3px 3px 7px var(--neu-shadow),-3px -3px 7px var(--neu-light)!important
+}
+/* Compact groups: inset rail, plain count, inline options tray (no clipped popover). */
+.card-index .index-group-header,
+body:not(.dark) #cardIndex .index-group-header{
+ flex-wrap:wrap;margin:8px 2px 3px!important;padding:5px 7px!important;border-radius:11px;
+ box-shadow:inset 2px 2px 5px var(--neu-shadow),inset -2px -2px 5px var(--neu-light)!important
+}
+.card-index .index-group-header::before{flex:0 0 7px;width:7px;height:7px;box-shadow:0 0 0 2px color-mix(in srgb,var(--group-color,var(--neu-accent)) 18%,transparent)}
+.index-group-count{background:transparent!important;box-shadow:none!important;padding:0 4px;font-weight:600}
+.index-group-options{flex:0 0 22px}
+.index-group-options summary{width:22px;height:22px;font-size:13px}
+.index-group-options[open] .index-group-menu{
+ position:static;display:flex;flex:1 0 100%;margin-top:6px;padding:7px 9px;border-radius:10px;
+ box-shadow:inset 2px 2px 5px var(--neu-shadow),inset -2px -2px 5px var(--neu-light)!important
+}
+.index-group-ungroup{padding:4px 8px;border-radius:7px;box-shadow:2px 2px 5px var(--neu-shadow),-2px -2px 5px var(--neu-light)}
+/* Themed sub-indexes: inset soft rail, no white blocks or shadow bleed. */
+.card-index nav .index-subtopics,
+#cardIndex[data-view="list"] .index-subtopics,
+body:not(.dark) #cardIndex[data-view="list"] .index-subtopics,
+.card-index nav .index-topic-children,
+#cardIndex[data-view="list"] .index-topic-children,
+body:not(.dark) #cardIndex[data-view="list"] .index-topic-children{
+ background:transparent!important;background-color:transparent!important;
+ border:0!important;border-left:2px solid color-mix(in srgb,var(--neu-shadow) 80%,transparent)!important;
+ margin:1px 4px 4px 17px!important;padding:0 0 0 5px!important;box-shadow:none!important
+}
+.card-index nav .index-topic-row,
+.index-topic-row.index-topic-leaf{
+ background:transparent!important;background-color:transparent!important;border:0!important;
+ box-shadow:none!important;border-radius:8px;margin:1px 0;padding-left:4px
+}
+.card-index nav .index-subtopic,
+.card-index nav .index-topic-row>.index-subtopic{
+ background:transparent!important;background-color:transparent!important;border:0!important;
+ box-shadow:none!important;color:var(--neu-muted)!important;
+ font:400 11px/1.4 var(--ui-font)!important;text-align:left;
+ padding:4px 7px;border-radius:8px;transition:box-shadow .12s ease,color .12s ease
+}
+.card-index nav .index-subtopic:hover,
+.card-index nav .index-topic-row>.index-subtopic:hover{
+ background:transparent!important;color:var(--neu-ink)!important;
+ box-shadow:inset 2px 2px 5px var(--neu-shadow),inset -2px -2px 5px var(--neu-light)!important
+}
+.card-index nav .index-expand,.card-index nav .index-topic-expand{
+ width:16px;height:20px;flex:0 0 16px;padding:0;border:0!important;
+ background:transparent!important;box-shadow:none!important;color:var(--neu-muted)!important
+}
+.card-index nav .index-topic-expand{width:16px;height:22px;flex:0 0 16px}
+.card-index nav .index-expand:hover,.card-index nav .index-topic-expand:hover{color:var(--neu-ink)!important;box-shadow:none!important}
+.index-expand .icon,.index-topic-expand .icon{width:9px;height:9px;stroke-width:2}
+/* Palette tiles: tighter grid and contained shadows. */
+.card-index[data-view="palette"] nav{gap:7px;padding:6px 10px 24px!important}
+.card-index[data-view="palette"] .index-entry{
+ border-radius:11px;box-shadow:3px 3px 7px var(--neu-shadow),-3px -3px 7px var(--neu-light)!important
+}
+
+/* ============================================================
+   Navigation tray — neumorphic minimalism matching the index
+   ============================================================ */
+body{--neu-bg:#eceae4;--neu-shadow:#cfcdc6;--neu-light:#ffffff;--neu-ink:#2f3338;--neu-muted:#7c8288;--neu-accent:#747b83}
+body.dark{--neu-bg:#2a2e35;--neu-shadow:#1b1e24;--neu-light:#393e48;--neu-ink:#e6e9ef;--neu-muted:#9aa2ad;--neu-accent:#9aa4b2}
+.toolbar,.zoom{
+ background:var(--neu-bg)!important;border:1px solid color-mix(in srgb,var(--neu-light) 55%,transparent)!important;
+ border-radius:20px!important;
+ box-shadow:7px 7px 18px var(--neu-shadow),-7px -7px 18px var(--neu-light)!important;
+ padding:8px!important;gap:6px;
+}
+.toolbar .tool,.zoom button{
+ width:38px;height:38px;border:1px solid color-mix(in srgb,var(--neu-light) 40%,transparent)!important;
+ border-radius:12px;background:var(--neu-bg)!important;color:var(--neu-muted)!important;
+ box-shadow:3px 3px 7px var(--neu-shadow),-3px -3px 7px var(--neu-light)!important;
+ transition:box-shadow .15s ease,transform .12s ease,color .15s ease;
+}
+.toolbar .tool:hover,.zoom button:hover{color:var(--neu-ink)!important}
+.toolbar .tool:active,.zoom button:active{
+ box-shadow:inset 3px 3px 6px var(--neu-shadow),inset -3px -3px 6px var(--neu-light)!important;transform:scale(.95)
+}
+.toolbar .tool.active,.toolbar .tool.primary{
+ background:var(--neu-bg)!important;color:var(--neu-ink)!important;
+ box-shadow:inset 3px 3px 7px var(--neu-shadow),inset -3px -3px 7px var(--neu-light)!important;
+ border-color:color-mix(in srgb,var(--neu-accent) 25%,transparent)!important
+}
+.toolbar .divider{
+ width:22px;height:3px;border-radius:99px;background:var(--neu-shadow);
+ box-shadow:inset 1px 1px 2px color-mix(in srgb,var(--neu-shadow) 70%,transparent),-1px -1px 2px var(--neu-light)
+}
+.zlabel{color:var(--neu-ink)!important;font-weight:600}
+.zoom .zlabel:focus-visible{outline:2px solid color-mix(in srgb,var(--neu-accent) 45%,transparent);outline-offset:2px;border-radius:4px}
+.edge{
+ background:var(--neu-bg)!important;border:1px solid color-mix(in srgb,var(--neu-light) 40%,transparent)!important;
+ border-radius:12px;color:var(--neu-muted)!important;
+ box-shadow:4px 4px 10px var(--neu-shadow),-4px -4px 10px var(--neu-light)!important
+}
+.hint{
+ background:var(--neu-bg)!important;border:1px solid color-mix(in srgb,var(--neu-light) 40%,transparent)!important;
+ color:var(--neu-muted)!important;border-radius:12px;
+ box-shadow:4px 4px 10px var(--neu-shadow),-4px -4px 10px var(--neu-light)!important
+}
+.toolbar .tool[title]:hover::after{
+ background:var(--neu-bg);color:var(--neu-ink);border:1px solid color-mix(in srgb,var(--neu-light) 45%,transparent);
+ box-shadow:5px 5px 14px var(--neu-shadow),-5px -5px 14px var(--neu-light);border-radius:9px
+}
+@media(max-width:700px){
+ .toolbar{gap:4px;padding:6px!important}
+ .toolbar .tool{width:34px;height:34px}
+}
+/* Zen mode (B): tray and card buttons hidden, title + timestamp remain visible. */
+body.toolbar-hidden .cardbar{display:flex!important;background:transparent!important;border-bottom:0!important;min-height:20px;height:auto;padding:1px 10px 0!important}
+body.toolbar-hidden .card.has-title .map-title{font-size:11px;line-height:15px;opacity:.72;font-weight:500}
+body.toolbar-hidden .card .card-timestamp{font-size:9px;line-height:15px;opacity:.6;padding-top:1px}
+body.toolbar-hidden .map-card{--header-height:20px}
+
+/* Reading appearance presets: tactile neumorphic cards with live spacing samples. */
+.reading-presets{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px;margin:2px 0 16px}
+.reading-preset{
+ display:flex;flex-direction:column;align-items:stretch;gap:8px;padding:10px 10px 8px;
+ background:var(--neu-bg,#eceae4);border:1px solid color-mix(in srgb,var(--neu-light,#fff) 45%,transparent);
+ border-radius:12px;box-shadow:4px 4px 9px var(--neu-shadow,#cfcdc6),-4px -4px 9px var(--neu-light,#fff);
+ color:var(--neu-ink,#2f3338);cursor:pointer;text-align:left;
+ transition:box-shadow .15s ease,transform .12s ease
+}
+.reading-preset:hover{color:var(--neu-ink,#2f3338)}
+.reading-preset:active{transform:scale(.97)}
+.reading-preset[aria-pressed="true"]{
+ box-shadow:inset 3px 3px 7px var(--neu-shadow,#cfcdc6),inset -3px -3px 7px var(--neu-light,#fff)!important;
+ border-color:color-mix(in srgb,var(--neu-accent,#747b83) 35%,transparent)
+}
+.preset-sample{
+ display:flex;flex-direction:column;gap:4px;padding:7px 8px;border-radius:8px;
+ background:color-mix(in srgb,var(--paper) 92%,transparent);color:var(--ink);
+ box-shadow:inset 2px 2px 4px #0000000a
+}
+.preset-sample b{font:600 13px/1.15 var(--ui-font);letter-spacing:0}
+.preset-sample i{display:block;height:2px;border-radius:2px;background:color-mix(in srgb,var(--ink) 22%,transparent)}
+.preset-name{font:600 11px var(--ui-font);color:var(--neu-muted,#7c8288);letter-spacing:.01em}
+.reading-preset[aria-pressed="true"] .preset-name{color:var(--neu-ink,#2f3338)}
+.reading-preset[data-preset="airy"] .preset-sample{gap:8px;padding:9px 8px}
+.reading-preset[data-preset="airy"] .preset-sample b{font-weight:300;letter-spacing:.04em}
+.reading-preset[data-preset="compact"] .preset-sample{gap:2px;padding:5px 8px}
+.reading-preset[data-preset="compact"] .preset-sample b{font-weight:600;font-size:12px;letter-spacing:-.02em}
+.reading-preset[data-preset="editorial"] .preset-sample{gap:6px;padding:8px 8px}
+.reading-preset[data-preset="editorial"] .preset-sample b{font-weight:500;letter-spacing:.07em}
+body.dark .preset-sample{background:color-mix(in srgb,var(--paper) 85%,transparent)}

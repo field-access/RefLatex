@@ -8,7 +8,7 @@
    const clear=node=>{node.state.mapSide=0;if(!node.payload?.fold)for(const child of node.children||[])clear(child)};clear(root);
    return;
   }
-  const nodes=[],children=new Map(),sizes=new Map(),gap=map.options.spacingHorizontal||82,sibling=map.options.spacingVertical||15;
+  const nodes=[],children=new Map(),sizes=new Map(),gap=map.options.spacingHorizontal||52,sibling=map.options.spacingVertical||14;
   const measure=node=>{
    nodes.push(node);const list=node.payload?.fold?[]:node.children||[];children.set(node,list);
    const childSizes=list.map(measure),r=node.state.rect;
@@ -42,7 +42,7 @@
   }
   // The Org chart connectors and rounded foreignObject labels extend beyond
   // the measured node rectangles; reserve enough room for the rightmost edge.
-  const boundsPadding=layout==='org-chart'?48:8;
+  const boundsPadding=layout==='org-chart'?32:8;
   map.state.rect={x1:Math.min(...nodes.map(n=>n.state.rect.x))-boundsPadding,y1:Math.min(...nodes.map(n=>n.state.rect.y))-boundsPadding,
    x2:Math.max(...nodes.map(n=>n.state.rect.x+n.state.rect.width))+boundsPadding,y2:Math.max(...nodes.map(n=>n.state.rect.y+n.state.rect.height))+boundsPadding};
  }
@@ -56,18 +56,28 @@
   const visit=node=>{visible.add(node);if(!node.payload?.fold)for(const child of node.children||[])visit(child)};visit(map.state.data);
   map.g.selectAll('path.markmap-link').filter(edge=>!visible.has(edge.source)||!visible.has(edge.target)).interrupt().remove();
   const lineWidth=node=>typeof map.options.lineWidth==='function'?map.options.lineWidth(node):1.5;
+  // Cards extend to rect.height + 1, so in centered org-chart layouts place the
+  // fold circle clearly below the card (with a small gap) instead of half under it.
+  const circleGap=layout==='org-chart'&&centered?12:0;
   map.g.selectAll('path.markmap-link').interrupt().attr('stroke',edge=>map.options.color(edge.target)).attr('stroke-width',edge=>lineWidth(edge.target)).attr('d',edge=>{
    const a=edge.source.state.rect,b=edge.target.state.rect;
    if(layout==='org-chart'){
-    const x1=a.x+a.width/2,y1=a.y+a.height+(centered?0:lineWidth(edge.source)/2),x2=b.x+b.width/2,y2=b.y,middle=(y1+y2)/2;
+    const x1=a.x+a.width/2,y1=a.y+a.height+(centered?circleGap:lineWidth(edge.source)/2),x2=b.x+b.width/2,y2=b.y,middle=(y1+y2)/2;
     return `M${x1},${y1}V${middle}H${x2}V${y2}`;
    }
    const left=edge.target.state.mapSide===-1,x1=left?a.x:a.x+a.width,x2=left?b.x+b.width:b.x;
    const y1=a.y+(centered?a.height/2:a.height+lineWidth(edge.source)/2),y2=b.y+(centered?b.height/2:b.height+lineWidth(edge.target)/2),middle=(x1+x2)/2;
    return `M${x1},${y1}C${middle},${y1} ${middle},${y2} ${x2},${y2}`;
   });
+  paintCircles(map,layout,centered);
+ }
+ function paintCircles(map,layout,centered){
+  const circleGap=layout==='org-chart'&&centered?12:0;
+  const lineWidth=node=>typeof map.options.lineWidth==='function'?map.options.lineWidth(node):1.5;
+  // Applied after vendor transitions as well, so the larger opener survives them.
   map.g.selectAll('.markmap-node circle').attr('cx',node=>layout==='org-chart'?node.state.rect.width/2:node.state.mapSide===-1?0:node.state.rect.width)
-   .attr('cy',node=>centered&&layout!=='org-chart'?node.state.rect.height/2:node.state.rect.height+(centered?0:lineWidth(node)/2));
+   .attr('cy',node=>centered&&layout!=='org-chart'?node.state.rect.height/2:node.state.rect.height+(layout==='org-chart'&&centered?circleGap:centered?0:lineWidth(node)/2))
+   .attr('r',layout==='org-chart'&&centered?8:6);
  }
  function install(map,settings){
   if(!map._relayout||!map.renderData)return;
@@ -86,7 +96,7 @@
     const config=settings();connect(this,config.layout||'tree',config.style||'classic');return {result,paints};
    });
    scheduled=drawing.then(()=>{},()=>{});
-   const operation=drawing.then(async({result,paints})=>{await Promise.all(paints);return result});
+   const operation=drawing.then(async({result,paints})=>{await Promise.all(paints);const config=settings();paintCircles(this,config.layout||'tree',config.style==='minimal'||config.style==='cards');return result});
    this.renderReady=operation;return operation;
   };
  }

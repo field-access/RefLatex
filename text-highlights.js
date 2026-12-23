@@ -38,13 +38,48 @@
   if(!Number.isFinite(start)||end<=start)return null;
   return {start,end,quote:model.text.slice(start,end),mathSources:model.entries.filter(entry=>entry.math&&entry.start>=start&&entry.end<=end).map(entry=>entry.latex)};
  }
- function resolve(item,model){
-  let start=item.start,end=item.end;
-  if(model.text.slice(start,end)!==item.quote){
-   start=model.text.indexOf(item.quote);
-   if(start<0||model.text.indexOf(item.quote,start+1)>=0)return null;
-   end=start+item.quote.length;
+ function normalizeText(value){return String(value||'').replace(/\s+/g,' ').trim()}
+ function normalizedIndex(text){
+  let compact='';const index=[];
+  for(let i=0;i<text.length;i++){
+   if(/\s/.test(text[i])){if(compact&&!compact.endsWith(' ')){compact+=' ';index.push(i)}}
+   else{compact+=text[i];index.push(i)}
   }
+  return {text:compact,index};
+ }
+ function resolve(item,model){
+  const text=model.text,quote=item.quote;
+  const exactOffsets=text.slice(item.start,item.end)===quote;
+  if(exactOffsets){
+   const math=model.entries.filter(entry=>entry.math&&entry.start>=item.start&&entry.end<=item.end).map(entry=>entry.latex);
+   return JSON.stringify(math)===JSON.stringify(item.mathSources||[])?{...item,start:item.start,end:item.end}:null;
+  }
+  const candidates=[];
+  for(let i=text.indexOf(quote);i>=0;i=text.indexOf(quote,i+1))candidates.push([i,i+quote.length]);
+  if(!candidates.length&&quote){
+   const map=normalizedIndex(text),q=normalizeText(quote);
+   if(q)for(let i=map.text.indexOf(q);i>=0;i=map.text.indexOf(q,i+1)){
+    const a=map.index[i],b=map.index[i+q.length-1]+1;
+    if(!candidates.some(([x,y])=>x===a&&y===b))candidates.push([a,b]);
+   }
+  }
+  let pick=null;
+  if(candidates.length===1)pick=candidates[0];
+  else if(candidates.length>1&&(item.context||item.canonicalContext)){
+   const expectations=[item.canonicalContext,item.context].filter(Boolean).map(normalizeText);
+   let bestScore=0;
+   for(const [a,b] of candidates){
+    const ctx=normalizeText(text.slice(Math.max(0,a-40),Math.min(text.length,b+40)));
+    let score=0;
+    for(const expected of expectations){
+     const s=ctx===expected?3:ctx.includes(expected)||expected.includes(ctx)?2:ctx.slice(0,24)===expected.slice(0,24)||ctx.slice(-24)===expected.slice(-24)?1:0;
+     if(s>score)score=s;
+    }
+    if(score>bestScore){bestScore=score;pick=[a,b]}
+   }
+  }
+  if(!pick)return null;
+  const [start,end]=pick;
   const math=model.entries.filter(entry=>entry.math&&entry.start>=start&&entry.end<=end).map(entry=>entry.latex);
   if(JSON.stringify(math)!==JSON.stringify(item.mathSources||[]))return null;
   return {...item,start,end};
@@ -57,7 +92,12 @@
   if(!root)return;
   clear(root);
   if(!items?.length)return;
-  const model=project(root),ranges=normalize(items).map(item=>resolve(item,model)).filter(Boolean);
+  const model=project(root),isMap=Boolean(root.querySelector('svg.markmap'));
+  const ranges=normalize(items).map(item=>{
+   if(isMap&&Number.isInteger(item.mapStart)&&Number.isInteger(item.mapEnd)&&model.text.slice(item.mapStart,item.mapEnd)===item.quote)
+    return {...item,start:item.mapStart,end:item.mapEnd};
+   return resolve(item,model);
+  }).filter(Boolean);
   for(const entry of model.entries){
    if(entry.decorate===false)continue;
    const overlapping=ranges.filter(item=>item.start<entry.end&&item.end>entry.start);

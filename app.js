@@ -5,7 +5,7 @@ const $=s=>document.querySelector(s);
 const canvas=$("#canvas"),world=$("#world"),editor=$("#editor"),source=$("#source"),context=$("#context");
 const MIN_SCALE=.01;
 let canvasFiles=null;
-let recoveryLoading=true,recoveryIdle=0;
+let recoveryLoading=true,recoveryIdle=0,recoveryWritePromise=null,recoverySaveFailed=false;
 const recovery=window.createCanvasRecovery();
 window.conceptcardsRecovery=recovery;
 document.body.inert=true;
@@ -62,7 +62,7 @@ function cullCardsAtCamera(cameraX,cameraY,scale){
  // Complete geometry reads before visibility writes, including uncached cards.
  const bounds=state.notes.map(n=>{
   const d=dimensions.get(n);
-  return {n,w:d?.w??n.el.offsetWidth,h:d?.h??n.el.offsetHeight};
+  return {n,w:d?.w??n.el.offsetWidth,h:d?.h??cardNaturalHeight(n)};
  });
  for(const {n,w,h} of bounds){
   const x=cameraX+n.x*scale,y=cameraY+n.y*scale;
@@ -109,19 +109,104 @@ const state={
 };
 const readingSession={cards:new Map(),rows:[]};
 const cardVisits=new Set();
-const readingProgress=$('#readingProgress'),readingProgressThumb=readingProgress.querySelector('.reading-progress-thumb'),readingProgressMarks=readingProgress.querySelector('.reading-progress-marks');
-let readingProgressPointer=null;
+const readingProgress=$('#readingProgress'),readingProgressThumb=readingProgress.querySelector('.reading-progress-thumb');
+let readingProgressPointer=null,readingScrollCard=null,readingScrollNatural=0;
+function readingFocusEligible(n=state.selected){
+ return Boolean(n&&n.type!=='map'&&state.spaceFocusStep===2&&!state.overviewActive&&!state.hand);
+}
+function readingScrollContext(n=state.selected){
+ if(!readingFocusEligible(n)||!readingScrollCard||readingScrollCard!==n.el)return null;
+ const body=n.el.querySelector('.cardbody');if(!body)return null;
+ return {n,body,bar:n.el.querySelector('.cardbar')};
+}
+function cardNaturalHeight(n){
+ const el=n?.el;if(!el)return 0;
+ const body=el.querySelector('.cardbody');
+ if(readingScrollCard===el&&body?.classList.contains('reading-scroll'))return readingScrollNatural||el.offsetHeight;
+ return el.offsetHeight;
+}
+function clearReadingScroll(){
+ const el=readingScrollCard;if(!el)return;
+ readingScrollCard=null;readingScrollNatural=0;
+ const body=el.querySelector('.cardbody');
+ body?.classList.remove('reading-scroll');
+ el.style.removeProperty('--reading-natural-height');
+ el.style.removeProperty('--reading-body-max-height');
+ el.style.removeProperty('--reading-card-height');
+}
+function syncReadingScroll(scaleOverride){
+ if(!readingScrollCard)return null;
+ const ctx=readingScrollContext();if(!ctx){clearReadingScroll();return null}
+ const {n,body,bar}=ctx,el=n.el;
+ const scale=Math.max(MIN_SCALE,Number.isFinite(scaleOverride)?scaleOverride:(state.raf?state.targetScale:state.scale));
+ const borders=Math.max(0,el.offsetHeight-el.clientHeight);
+ const barHeight=bar?.offsetHeight||0;
+ const viewHeight=Math.max(1,innerHeight-48);
+ const maxHeight=Math.max(1,viewHeight/scale-barHeight-borders);
+ const needsScroll=body.scrollHeight>maxHeight+0.5;
+ if(needsScroll){
+  const natural=`${readingScrollNatural||el.offsetHeight}px`,max=`${maxHeight}px`,cardHeight=`${maxHeight+barHeight+borders}px`;
+  if(el.style.getPropertyValue('--reading-natural-height')!==natural)el.style.setProperty('--reading-natural-height',natural);
+  if(el.style.getPropertyValue('--reading-body-max-height')!==max)el.style.setProperty('--reading-body-max-height',max);
+  if(el.style.getPropertyValue('--reading-card-height')!==cardHeight)el.style.setProperty('--reading-card-height',cardHeight);
+  if(!body.classList.contains('reading-scroll'))body.classList.add('reading-scroll');
+ }else{
+  if(body.classList.contains('reading-scroll'))body.classList.remove('reading-scroll');
+  if(el.style.getPropertyValue('--reading-natural-height'))el.style.removeProperty('--reading-natural-height');
+  if(el.style.getPropertyValue('--reading-body-max-height'))el.style.removeProperty('--reading-body-max-height');
+  if(el.style.getPropertyValue('--reading-card-height'))el.style.removeProperty('--reading-card-height');
+ }
+ return ctx;
+}
+function ensureReadingScroll(n=state.selected,scaleOverride){
+ if(!readingFocusEligible(n)){clearReadingScroll();return null}
+ if(readingScrollCard&&readingScrollCard!==n.el)clearReadingScroll();
+ if(readingScrollCard!==n.el){
+  clearReadingScroll();
+  readingScrollCard=n.el;readingScrollNatural=n.el.offsetHeight;
+   }
+ return syncReadingScroll(scaleOverride);
+}
+function refreshReadingScroll(n=state.selected){
+ const el=readingScrollCard;
+ if(!el||n?.el!==el||!readingFocusEligible(n)){clearReadingScroll();return null}
+ const body=el.querySelector('.cardbody'),scrollTop=body?.scrollTop||0,scrollLeft=body?.scrollLeft||0;
+ // Re-measure the full card while its transient viewport-sized body cap is off.
+ if(body?.classList.contains('reading-scroll'))body.classList.remove('reading-scroll');
+ el.style.removeProperty('--reading-natural-height');
+ el.style.removeProperty('--reading-body-max-height');
+ el.style.removeProperty('--reading-card-height');
+ readingScrollNatural=el.offsetHeight;
+ syncReadingScroll();
+ if(body){body.scrollTop=scrollTop;body.scrollLeft=scrollLeft}
+ updateReadingProgress();
+ return readingScrollContext(n);
+}
+function refreshActiveReadingScroll(){
+ if(!readingScrollCard)return null;
+ return refreshReadingScroll(state.selected);
+}
+function releaseReadingScrollForZoom(){
+ if(readingScrollCard)clearReadingScroll();
+ if(state.spaceFocusStep===2){state.spaceFocusStep=1;updateReadingProgress()}
+}
 function setReadingProgress(fraction){
  const n=state.selected;if(!n)return;
  if(n.type==='map')return;
- const scale=state.scale,viewHeight=Math.max(1,innerHeight-48),cardHeight=n.el.offsetHeight*scale,range=cardHeight-viewHeight;
+ const scroll=readingScrollContext(n);
+ if(scroll){
+  const range=Math.max(0,scroll.body.scrollHeight-scroll.body.clientHeight);
+  scroll.body.scrollTop=Math.max(0,Math.min(1,fraction))*range;
+  updateReadingProgress();return;
+ }
+ const scale=state.scale,viewHeight=Math.max(1,innerHeight-48),cardHeight=cardNaturalHeight(n)*scale,range=cardHeight-viewHeight;
  if(range<=0)return;
  const y=24-n.y*scale-Math.max(0,Math.min(1,fraction))*range;
  queueCamera(state.x,y,scale);
 }
 function focusedCardVerticalBounds(n=state.selected,scale=state.targetScale){
  if(!n||n.type==='map'||state.overviewActive||state.spaceFocusStep!==2||state.hand)return null;
- const top=24-n.y*scale,bottom=innerHeight-24-(n.y+n.el.offsetHeight)*scale;
+ const top=24-n.y*scale,bottom=innerHeight-24-(n.y+cardNaturalHeight(n))*scale;
  return [Math.min(top,bottom),Math.max(top,bottom)];
 }
 function limitFocusedCardVertical(y){
@@ -132,7 +217,26 @@ function updateReadingProgress(){
  const n=state.selected;
  if(!n||n.type==='map'||state.overviewActive||state.spaceFocusStep!==2||state.hand){readingProgress.hidden=true;return}
  const viewTop=24,viewHeight=Math.max(1,innerHeight-48),scale=state.scale;
- const cardWidth=n.el.offsetWidth,cardHeight=n.el.offsetHeight*scale;
+ const scroll=readingScrollContext(n);
+ if(scroll){
+  const {body}=scroll,scrollHeight=body.scrollHeight,clientHeight=body.clientHeight;
+  if(scrollHeight<=clientHeight+1){readingProgress.hidden=true;return}
+  readingProgress.hidden=false;
+  const trackHeight=viewHeight,thumbHeight=Math.min(trackHeight,Math.max(28,trackHeight*clientHeight/scrollHeight));
+  const range=Math.max(1,scrollHeight-clientHeight),progress=Math.max(0,Math.min(1,body.scrollTop/range));
+  const right=Math.max(8,Math.min(innerWidth-18,state.x+(n.x+n.el.offsetWidth)*scale+2));
+  readingProgress.style.left=`${right}px`;readingProgress.style.top=`${viewTop}px`;readingProgress.style.height=`${trackHeight}px`;
+  readingProgressThumb.style.height=`${thumbHeight}px`;readingProgressThumb.style.top=`${progress*(trackHeight-thumbHeight)}px`;
+  const value=Math.round(progress*100);
+  readingProgress.setAttribute('aria-label','Reading position in current card');
+  readingProgress.setAttribute('aria-valuemin','0');readingProgress.setAttribute('aria-valuemax','100');
+  if(readingProgress.getAttribute('aria-valuenow')!==String(value)){
+   readingProgress.setAttribute('aria-valuenow',String(value));
+   readingProgress.setAttribute('aria-valuetext',`Reading position ${value}%`);
+  }
+  return;
+ }
+ const cardWidth=n.el.offsetWidth,naturalHeight=cardNaturalHeight(n),cardHeight=naturalHeight*scale;
  if(cardHeight<=viewHeight+36){readingProgress.hidden=true;return}
  readingProgress.hidden=false;
  const trackHeight=viewHeight,thumbHeight=Math.min(trackHeight,Math.max(28,trackHeight*viewHeight/cardHeight));
@@ -148,16 +252,7 @@ function updateReadingProgress(){
   readingProgress.setAttribute('aria-valuenow',String(value));
   readingProgress.setAttribute('aria-valuetext',`Reading position ${value}%`);
  }
- const geometry=`${n.id}:${cardWidth}:${n.el.offsetHeight}:${n.size}:${n.font}`;
- if(readingProgress.dataset.geometry!==geometry){
-  readingProgress.dataset.geometry=geometry;readingProgressMarks.replaceChildren();
-  const cardRect=n.el.getBoundingClientRect(),body=n.el.querySelector('.cardbody');
-  for(const element of body.querySelectorAll('h1,h2,h3,h4,h5,h6,pre')){
-   const rect=element.getBoundingClientRect(),mark=document.createElement('span');
-   mark.className=element.matches('pre')?'reading-progress-mark code':'reading-progress-mark';
-   mark.style.top=`${Math.max(0,Math.min(100,(rect.top-cardRect.top)/cardRect.height*100))}%`;readingProgressMarks.append(mark);
-  }
- }
+
 }
 function readingProgressAt(clientY){
  const track=readingProgress.getBoundingClientRect(),thumbHeight=readingProgressThumb.offsetHeight;
@@ -178,6 +273,13 @@ readingProgress.addEventListener('keydown',event=>{
  const progress=Number(readingProgress.getAttribute('aria-valuenow'))/100;
  setReadingProgress(event.key==='Home'?0:event.key==='End'?1:Math.max(0,Math.min(1,progress+(event.key==='ArrowUp'?-.02:event.key==='ArrowDown'?.02:event.key==='PageUp'?-.12:.12))));
 });
+world.addEventListener('scroll',event=>{
+ const scroll=readingScrollContext();
+ if(scroll&&event.target===scroll.body)updateReadingProgress();
+},true);
+world.addEventListener('load',event=>{
+ if(event.target?.tagName==='IMG'&&readingScrollCard?.contains(event.target))refreshReadingScroll();
+},true);
 function resetReadingSession(){readingSession.cards.clear();readingSession.rows=[];state.layoutMode='compact'}
 function restoreReadingSession(ids=[]){
  readingSession.cards.clear();readingSession.rows=[];
@@ -197,7 +299,7 @@ function ensureReadingRows(){
  const groups=new Map(),dimensions=new Map(),view=focusViewport();
  for(const n of state.notes){
   if(!groups.has(n.y))groups.set(n.y,[]);groups.get(n.y).push(n);
-  const w=n.el.offsetWidth,h=n.el.offsetHeight,p=readingSession.cards.has(n.id)?readingPadding(w,h,view):{x:0,y:0};
+  const w=n.el.offsetWidth,h=cardNaturalHeight(n),p=readingSession.cards.has(n.id)?readingPadding(w,h,view):{x:0,y:0};
   dimensions.set(n,{w,h,beforeX:p.x,afterX:p.x,beforeY:p.y,afterY:p.y});
  }
  cacheReadingRows([...groups.entries()].sort((a,b)=>a[0]-b[0]).map(([,cards])=>({cards})),dimensions);
@@ -206,7 +308,7 @@ function addReadingCard(n){
  ensureReadingRows();
  const rows=readingSession.rows,index=rows.findIndex(row=>row.cards.includes(n));
  if(index<0)return;
- const row=rows[index],dimensions=row.dimensions,d=dimensions.get(n),w=n.el.offsetWidth,h=n.el.offsetHeight,p=readingPadding(w,h,focusViewport());
+ const row=rows[index],dimensions=row.dimensions,d=dimensions.get(n),w=n.el.offsetWidth,h=cardNaturalHeight(n),p=readingPadding(w,h,focusViewport());
  if(readingSession.cards.has(n.id)&&d.w===w&&d.h===h&&d.beforeX===p.x&&d.beforeY===p.y)return;
  d.w=w;d.h=h;d.beforeX=d.afterX=p.x;d.beforeY=d.afterY=p.y;
  // Insert gaps in the existing row. Only its necessary suffix moves; cards
@@ -232,33 +334,46 @@ const MAP_COLORS=["default","purple","warm","ocean","forest","sunset","slate"];
 function validCardColor(color){return MAP_COLORS.includes(color)||/^#[0-9a-f]{6}$/i.test(color)}
 function cardColorValue(color){return /^#[0-9a-f]{6}$/i.test(color)?color:(MAP_PALETTES[color]||MAP_PALETTES.default)[0]}
 function cardPalette(color){return /^#[0-9a-f]{6}$/i.test(color)?[color,...[15,30,45,60].map(p=>`color-mix(in srgb, ${color}, white ${p}%)`)]:MAP_PALETTES[color]||MAP_PALETTES.default}
-let defaultMapLayout='tree',defaultMapNodeTheme='classic',mapBranchEffectPreference='markmap',defaultMapSpacing=28;
-try{const layout=localStorage.getItem('reflatex-map-layout'),style=localStorage.getItem('reflatex-map-node-theme');if(['tree','two-sided','org-chart'].includes(layout))defaultMapLayout=layout;if(['classic','cards','minimal'].includes(style))defaultMapNodeTheme=style;const effect=localStorage.getItem('reflatex-map-branch-effect');if(['balanced','soft','vivid','mono'].includes(effect))mapBranchEffectPreference=effect==='balanced'?'markmap':effect;const spacing=Number(localStorage.getItem('reflatex-map-spacing'));if(Number.isFinite(spacing))defaultMapSpacing=Math.max(12,Math.min(72,spacing))}catch{}
-function mapBranchPalette(color,effect=mapBranchEffectPreference){
- if(effect==='markmap')return null;
+let defaultMapLayout='tree',defaultMapNodeTheme='classic',mapBranchEffectPreference='markmap',defaultMapSpacing=14;
+try{const layout=localStorage.getItem('reflatex-map-layout'),style=localStorage.getItem('reflatex-map-node-theme');if(['tree','two-sided','org-chart'].includes(layout))defaultMapLayout=layout;if(['classic','cards','minimal'].includes(style))defaultMapNodeTheme=style;const effect=localStorage.getItem('reflatex-map-branch-effect');if(['balanced','soft','vivid','mono'].includes(effect))mapBranchEffectPreference=effect==='balanced'?'markmap':effect;const spacing=localStorage.getItem('reflatex-map-spacing');if(spacing!==null&&Number.isFinite(Number(spacing)))defaultMapSpacing=Math.max(8,Math.min(48,Number(spacing)))}catch{}
+// Cheerful, widely separated hues; shuffled per map so neighbouring branches
+// get distinct colors without repeating the same hue across the map.
+const HAPPY_MAP_HUES=[12,38,152,190,230,330,268,88,350,172,48,210];
+const HAPPY_MAP_PALETTE=[...HAPPY_MAP_HUES,...HAPPY_MAP_HUES.map((_,i)=>Math.round((HAPPY_MAP_HUES[i]+137.508)%360))];
+function mapPaletteSeed(n){
+ if(!n)return 1;
+ if(!Number.isFinite(n.mapPaletteSeed))n.mapPaletteSeed=1+Math.floor(Math.random()*0x7fffffff);
+ return n.mapPaletteSeed;
+}
+function shuffledHappyHues(seed){
+ const hues=[...HAPPY_MAP_PALETTE];let s=(seed||1)>>>0;
+ for(let i=hues.length-1;i>0;i--){s=(Math.imul(s,1664525)+1013904223)>>>0;const j=s%(i+1);[hues[i],hues[j]]=[hues[j],hues[i]]}
+ return hues;
+}
+function mapBranchPalette(color,effect=mapBranchEffectPreference,seed=1){
  color=color||'default';
  const hex=cardColorValue(color),rgb=[1,3,5].map(offset=>parseInt(hex.slice(offset,offset+2),16)/255);
  const [r,g,b]=rgb,max=Math.max(...rgb),min=Math.min(...rgb),delta=max-min;
- let hue=240;
- if(delta){hue=max===r?60*((g-b)/delta%6):max===g?60*((b-r)/delta+2):60*((r-g)/delta+4);hue=(hue+360)%360}
- // Muted, closely related hues keep the default map calm while still making
- // adjacent top-level branches easy to distinguish.
- const offsets=effect==='mono'?[0,0,0,0,0,0,0,0]:[0,24,-24,48,-48,96,-96,168],depthLightness=[0,7,-4,11,3,14];
- const saturation=effect==='soft'?20:effect==='vivid'?54:31;
- return offsets.flatMap(offset=>depthLightness.map(lightness=>`hsl(${Math.round((hue+offset+360)%360)} ${saturation}% calc(var(--map-branch-lightness, 44%) + ${lightness}%))`));
+ let baseHue=240;
+ if(delta){baseHue=max===r?60*((g-b)/delta%6):max===g?60*((b-r)/delta+2):60*((r-g)/delta+4);baseHue=(baseHue+360)%360}
+ const hues=effect==='mono'?Array(24).fill(Math.round(baseHue)):shuffledHappyHues(seed);
+ const depthLightness=[0,7,-4,11,3,14];
+ const saturation=effect==='soft'?58:effect==='vivid'?88:effect==='mono'?26:76;
+ return hues.flatMap(hue=>depthLightness.map(lightness=>`hsl(${Math.round((hue+360)%360)} ${saturation}% calc(var(--map-branch-lightness, 48%) + ${lightness}%))`));
 }
 function mapBranchIndex(node){
- const path=node?.state?.path??node?.data?.state?.path;
+ const state=node?.state??node?.data?.state;
+ const path=state?.path;
  const segments=Array.isArray(path)?path:typeof path==='string'?path.match(/\d+/g):null;
- if(segments?.length>1)return Math.max(0,Number(segments[1])||0);
- let branch=node;
- while(branch?.parent?.parent)branch=branch.parent;
- if(branch?.parent)return Math.max(0,branch.parent.children?.indexOf(branch)??0);
- const id=node?.state?.id??node?.data?.state?.id;
- return Number.isFinite(Number(id))?Math.abs(Number(id))%8:0;
+ if(segments?.length){
+  const last=Number(segments[segments.length-1]);
+  if(Number.isFinite(last))return (Math.max(0,Math.round(last/2)-1)+Math.max(0,(Number(state.depth)||1)-1)*7)%24;
+ }
+ const id=state?.id??node?.data?.state?.id;
+ return Number.isFinite(Number(id))?Math.abs(Number(id))%24:0;
 }
 function mapBranchColor(node,colors){
- const branch=mapBranchIndex(node)%8,depth=Number(node?.state?.depth??node?.data?.state?.depth)||0;
+ const branch=mapBranchIndex(node)%24,depth=Number(node?.state?.depth??node?.data?.state?.depth)||0;
  return colors[branch*6+(Math.max(0,depth)%6)];
 }
 function customColorStyle(color){return /^#[0-9a-f]{6}$/i.test(color)?`--custom-card-color:${color};--card-accent:${color};--card-accent-dark:color-mix(in srgb,${color},white 35%);`:''}
@@ -618,6 +733,8 @@ function applyCardFont(n,font=n.font){
   n.el.style.setProperty("--map-font-family",mapFontStack(n.font));
  }
  if(n.mapInstance)syncMapAppearance(n);
+ if(readingScrollCard===n.el)refreshReadingScroll(n);
+ ensureFontLoaded(n.font).then(()=>{if(readingScrollCard===n.el)refreshReadingScroll(n)});
 }
 
 let activeCardMenu=null;
@@ -814,7 +931,7 @@ function applyCodeFont(){
 }
 applyCodeFont();
 codeBlockFont.addEventListener('change',()=>{
- codeFontPreference=normalizeCodeFont(codeBlockFont.value);applyCodeFont();syncMapAppearance();readingSession.rows=[];
+ codeFontPreference=normalizeCodeFont(codeBlockFont.value);applyCodeFont();syncMapAppearance();readingSession.rows=[];refreshActiveReadingScroll();
  try{localStorage.setItem('reflatex-code-font',codeFontPreference)}catch{}
 });
 let readingStyleFrame=0;
@@ -822,15 +939,38 @@ const readingControls=new Map();
 function queueReadingStyle(){
  if(readingStyleFrame)return;
  readingStyleFrame=requestAnimationFrame(()=>{
-  readingStyleFrame=0;applyReadingStyles();syncMapAppearance();readingSession.rows=[];
+  readingStyleFrame=0;applyReadingStyles();syncMapAppearance();readingSession.rows=[];refreshActiveReadingScroll();
  });
 }
 function saveReadingStyle(){try{localStorage.setItem('reflatex-reading',JSON.stringify(readingStyle))}catch{}}
+const READING_PRESETS={
+ balanced:{fontWeight:400,headingWeight:700,letterSpacing:0,lineHeight:1.5,paragraphGap:.6,sectionGap:.95,codeLineHeight:1.5},
+ airy:{fontWeight:300,headingWeight:600,letterSpacing:.015,lineHeight:1.75,paragraphGap:1,sectionGap:1.35,codeLineHeight:1.65},
+ compact:{fontWeight:400,headingWeight:700,letterSpacing:-.01,lineHeight:1.35,paragraphGap:.35,sectionGap:.65,codeLineHeight:1.35},
+ editorial:{fontWeight:500,headingWeight:700,letterSpacing:.025,lineHeight:1.6,paragraphGap:.8,sectionGap:1.2,codeLineHeight:1.55}
+};
+function activeReadingPreset(){
+ for(const [name,preset] of Object.entries(READING_PRESETS)){
+  if(Object.entries(preset).every(([key,value])=>readingStyle[key]===normalizeReadingValue(key,value)))return name;
+ }
+ return null;
+}
+function refreshReadingPresetUI(){
+ const active=activeReadingPreset();
+ for(const button of document.querySelectorAll('#readingPresets [data-preset]'))button.setAttribute('aria-pressed',String(button.dataset.preset===active));
+}
+function applyReadingPreset(name){
+ const preset=READING_PRESETS[name];if(!preset)return;
+ for(const [key,value] of Object.entries(preset))readingStyle[key]=normalizeReadingValue(key,value);
+ refreshReadingControls();refreshReadingPresetUI();queueReadingStyle();saveReadingStyle();
+}
+for(const button of document.querySelectorAll('#readingPresets [data-preset]'))button.addEventListener('click',()=>applyReadingPreset(button.dataset.preset));
 function refreshReadingControls(){
  for(const [key,{control,output}] of readingControls){
   control.value=readingStyle[key];
   if(output)output.textContent=key==='letterSpacing'?`${readingStyle[key]>0?'+':''}${readingStyle[key]}em`:key==='paragraphGap'||key==='sectionGap'?readingStyle[key]+'em':key==='mapLineWeight'?readingStyle[key]+'×':String(readingStyle[key]);
  }
+ refreshReadingPresetUI();
 }
 for(const control of globalSettings.querySelectorAll('[data-reading]')){
  const key=control.dataset.reading,output=globalSettings.querySelector(`[data-reading-value="${key}"]`);
@@ -1437,14 +1577,14 @@ function migrateCardHighlights(n){
  for(const edit of edits.sort((a,b)=>b.start-a.start))n.md=n.md.slice(0,edit.start)+n.md.slice(edit.end);
 }
 function markmapOptions(n){
- const colors=mapBranchPalette(n.previewMapColor||n.mapColor);
+ const colors=mapBranchPalette(n.previewMapColor||n.mapColor,mapBranchEffectPreference,mapPaletteSeed(n));
  const depth=node=>node.state?.depth||0;
  return {
   ...(colors?{color:node=>mapBranchColor(node,colors)}:{}),
   // Separate adjacent branches while keeping the main limbs legible.
   lineWidth:node=>depth(node)===1?3:depth(node)===2?2:1.5,
   style:id=>`#${id} .markmap-link{stroke-linecap:round;stroke-linejoin:round}`,
-  duration:350,maxWidth:n.mapSettings?.wrapWidth||240,spacingVertical:defaultMapSpacing,spacingHorizontal:82
+  duration:350,maxWidth:n.mapSettings?.wrapWidth||240,spacingVertical:defaultMapSpacing,spacingHorizontal:52
  };
 }
 function normalizeMapSettings(value){
@@ -1769,6 +1909,21 @@ function prepareMarkmapMarkdown(markdown){
  code.forEach((value,id)=>{source=source.replace(`@@REFLATEX_MARKMAP_CODE_${id}@@`,value)});
  return source;
 }
+let markmapLoadPromise=null;
+function loadExternalScript(src){return new Promise((resolve,reject)=>{
+ const script=document.createElement('script');script.src=src;script.async=true;
+ script.onload=()=>resolve();script.onerror=()=>{script.remove();reject(new Error('Could not load mind-map support. Check your connection and try again.'))};
+ document.head.appendChild(script);
+})}
+function ensureMarkmapLoaded(){
+ if(window.d3&&window.markmap?.Transformer&&window.markmap?.Markmap)return Promise.resolve();
+ if(!markmapLoadPromise)markmapLoadPromise=(async()=>{
+  await loadExternalScript('https://cdn.jsdelivr.net/npm/d3@7');
+  await loadExternalScript('https://cdn.jsdelivr.net/npm/markmap-lib@0.18.12');
+  await loadExternalScript('https://cdn.jsdelivr.net/npm/markmap-view@0.18.12');
+ })().catch(error=>{markmapLoadPromise=null;throw error});
+ return markmapLoadPromise;
+}
 async function renderMap(n){
  const body=n.el?.querySelector(".cardbody");
  if(!body)return;
@@ -1780,11 +1935,10 @@ async function renderMap(n){
  n.mapInstance=null;
  applyMapFont(n);
  syncMapHeader(n);
- if(!window.markmap?.Transformer||!window.markmap?.Markmap){
-  body.innerHTML='<div class="map-error">Markmap could not load. Check your connection, then reopen this map.</div>';
-  return;
- }
  try{
+  await ensureMarkmapLoaded();
+  if(n.mapRenderId!==renderId)return;
+  if(!window.markmap?.Transformer||!window.markmap?.Markmap)throw new Error('Mind-map support did not initialize.');
   const transformer=new window.markmap.Transformer();
   const {root}=transformer.transform(prepareMarkmapMarkdown(n.md));
   restoreMapFolds(n,root);
@@ -1835,20 +1989,31 @@ async function renderMap(n){
   await map.fit();
  }catch(err){
   if(n.mapRenderId!==renderId)return;
-  body.innerHTML=`<div class="map-error">${escapeHtml(err.message||"Could not render this map.")}</div>`;
+  n.mapDeferred=true;
+  body.innerHTML=`<div class="map-loading map-deferred"><span>${escapeHtml(err.message||"Could not render this map.")}</span><button type="button" data-load-map>Retry</button></div>`;
+  body.querySelector('[data-load-map]').onclick=event=>{event.stopPropagation();ensureMapRendered(n)};
  }
+}
+function ensureMapRendered(n){
+ if(!n?.mapDeferred)return n?.mapReady||Promise.resolve();
+ n.mapDeferred=false;
+ n.mapReady=renderMap(n);
+ return n.mapReady;
 }
 function updateMarkdownBody(n){
  const body=n.el.querySelector('.cardbody');
  body.innerHTML=renderCardMarkdown(n.md,n.highlights);n.renderedNoteMd=n.md;
- readingProgress.dataset.geometry='';
+  if(readingScrollCard===n.el)refreshReadingScroll(n);
 }
 function restoreCardNavigation(n,remembered){
  state.overviewActive=false;
  const view=focusViewport(n),scale=clampScale(remembered.scale),body=n.el.querySelector('.cardbody');
- if(body){body.scrollTop=remembered.scrollTop||0;body.scrollLeft=remembered.scrollLeft||0}
  state.spaceFocusStep=remembered.focusStep||0;
+ if(state.spaceFocusStep===2&&n.type!=='map')ensureReadingScroll(n,scale);
+ else clearReadingScroll();
+ if(body){body.scrollTop=remembered.scrollTop||0;body.scrollLeft=remembered.scrollLeft||0}
  moveTo(view.left+view.width/2-(n.x+remembered.localX)*scale,view.top+view.height/2-(n.y+remembered.localY)*scale,scale);
+ updateReadingProgress();
 }
 function setCardType(n,type,record=true){
  if(n.type===type)return;
@@ -1864,6 +2029,7 @@ function setCardType(n,type,record=true){
  previous.hidden=true;previous.classList.remove('cardbody');previous.classList.add('card-view-cache');
 
  n.type=type;
+ if(readingScrollCard===n.el)clearReadingScroll();
  n.navigationView=n.modeViews[type]||null;state.spaceFocusStep=n.navigationView?.focusStep||0;
  n.el.classList.toggle("map-card",type==="map");
  if(type==="map"){
@@ -1902,7 +2068,7 @@ function setCardType(n,type,record=true){
   if(state.selected!==n||n.type!==type||n.viewChangeId!==change)return;
 
   if(n.navigationView)restoreCardNavigation(n,n.navigationView);
-  else{await focusSelected('readable');if(state.selected===n&&n.type===type)state.spaceFocusStep=0}
+  else{await focusSelected('readable');if(state.selected===n&&n.type===type){clearReadingScroll();state.spaceFocusStep=0}}
  })().catch(error=>console.warn('Could not restore card view',error));
  return n.viewReady;
 }
@@ -1927,8 +2093,11 @@ function worldPointAt(x,y,cameraX=state.x,cameraY=state.y,cameraScale=state.scal
 }
 function worldPoint(x,y){return worldPointAt(x,y)}
 function setCameraImmediate(x,y,s){
+ const scaleChanged=s!==state.scale;
  state.x=x;state.y=y;state.scale=s;
  state.targetX=x;state.targetY=y;state.targetScale=s;
+ if(scaleChanged)releaseReadingScrollForZoom();
+ else if(readingScrollCard)syncReadingScroll(s);
  apply();
 }
 
@@ -1949,15 +2118,17 @@ function zoomPrecise(f,cx=innerWidth/2,cy=innerHeight/2){
  }
  // Anchor to the transform actually rendered beneath the pointer. Using a
  // pending animation target here makes zoom drift away from pen/tablet input.
- const wx=(cx-state.x)/state.scale;
- const wy=(cy-state.y)/state.scale;
- const ns=clampScale(state.scale*f);
+ const currentScale=state.scale;
+ const wx=(cx-state.x)/currentScale;
+ const wy=(cy-state.y)/currentScale;
+ const ns=clampScale(currentScale*f);
  state.targetX=cx-wx*ns;
  state.targetY=cy-wy*ns;
  state.targetScale=ns;
  state.x=state.targetX;
  state.y=state.targetY;
  state.scale=ns;
+ if(ns!==currentScale)releaseReadingScrollForZoom();
  markCameraMoving();
  apply();
 }
@@ -1967,7 +2138,7 @@ function cardBounds(){
  let left=Infinity,top=Infinity,right=-Infinity,bottom=-Infinity;
  state.notes.forEach(n=>{
   const w=n.el.offsetWidth;
-  const h=n.el.offsetHeight;
+  const h=cardNaturalHeight(n);
   left=Math.min(left,n.x);
   top=Math.min(top,n.y);
   right=Math.max(right,n.x+w);
@@ -2050,6 +2221,7 @@ function queueCamera(x,y,scale,smooth=false){
 function queueWheelZoom(exponent,cx,cy,smooth){
  const s=state.targetScale,scale=clampScale(s*2**exponent);
  const wx=(cx-state.targetX)/s,wy=(cy-state.targetY)/s;
+ if(scale!==s)releaseReadingScrollForZoom();
  queueCamera(cx-wx*scale,cy-wy*scale,scale,smooth);
 }
 function canvasWheelExponent(e){
@@ -2073,7 +2245,7 @@ function zoom(f,cx=innerWidth/2,cy=innerHeight/2){
  zoomPrecise(f,cx,cy);
  clearTimeout(state.saveTimer);state.saveTimer=setTimeout(save,180);
 }
-function snapshotData(){return {x:state.x,y:state.y,scale:state.scale,nextId:state.nextId,layoutMode:state.layoutMode,overviewActive:state.overviewActive,groups:indexGroups.map(group=>({...group,cards:[...group.cards]})),readingCards:[...readingSession.cards.keys()],notes:state.notes.map(n=>({id:n.id,md:n.md,x:n.x,y:n.y,w:n.type==="map"?(n.mapWidth||n.width||n.el.offsetWidth):(n.width||n.el.offsetWidth),h:n.mapHeight,mapWidth:n.mapWidth,mapHeight:n.mapHeight,font:n.font||"mono",size:n.size||"80",type:n.type||"note",mapColor:n.mapColor||"default",highlights:(n.highlights||[]).map(item=>({...item,...(Array.isArray(item.mathSources)?{mathSources:[...item.mathSources]}:{})})),mapFont:n.mapFont||"modern",sourceName:n.sourceName||undefined,createdAt:n.createdAt,mapSettings:n.mapSettings||undefined}))}}
+function snapshotData(){return {x:state.x,y:state.y,scale:state.scale,nextId:state.nextId,layoutMode:state.layoutMode,overviewActive:state.overviewActive,groups:indexGroups.map(group=>({...group,cards:[...group.cards]})),readingCards:[...readingSession.cards.keys()],notes:state.notes.map(n=>({id:n.id,md:n.md,x:n.x,y:n.y,w:n.type==="map"?(n.mapWidth||n.width||n.el.offsetWidth):(n.width||n.el.offsetWidth),h:n.mapHeight,mapWidth:n.mapWidth,mapHeight:n.mapHeight,font:n.font||"mono",size:n.size||"80",type:n.type||"note",mapColor:n.mapColor||"default",highlights:(n.highlights||[]).map(item=>({...item,...(Array.isArray(item.mathSources)?{mathSources:[...item.mathSources]}:{})})),mapFont:n.mapFont||"modern",sourceName:n.sourceName||undefined,createdAt:n.createdAt,mapSettings:n.mapSettings||undefined,mapPaletteSeed:n.mapPaletteSeed||undefined}))}}
 function snapshot(){return JSON.stringify(snapshotData())}
 function history(){
  if(state.historyLock)return;
@@ -2084,9 +2256,12 @@ function restore(s){
  const d=JSON.parse(s);state.historyLock=true;restoreIndexGroups(d.groups);
  state.layoutMode=d.layoutMode==='reading'?'reading':'compact';state.overviewActive=d.overviewActive===true;
  state.notes.forEach(disposeCard);state.notes=[];state.selected=null;
- (d.notes||[]).forEach(n=>n.type==="map"
-  ? makeMap(n.md,n.x,n.y,n.w,n.h,false,n.id,n.mapColor??"default",n.mapFont,n.size,n.highlights,n.sourceName,n.createdAt??null,n.mapSettings??n.experimentalMap)
-  : makeNote(n.md,n.x,n.y,n.w,false,n.id,n.font,n.size,n.mapColor??"default",n.mapFont,n.mapWidth,n.mapHeight,n.highlights,n.sourceName,n.createdAt??null,n.mapSettings??n.experimentalMap));
+ (d.notes||[]).forEach(n=>{
+  const created=n.type==="map"
+   ? makeMap(n.md,n.x,n.y,n.w,n.h,false,n.id,n.mapColor??"default",n.mapFont,n.size,n.highlights,n.sourceName,n.createdAt??null,n.mapSettings??n.experimentalMap,true)
+   : makeNote(n.md,n.x,n.y,n.w,false,n.id,n.font,n.size,n.mapColor??"default",n.mapFont,n.mapWidth,n.mapHeight,n.highlights,n.sourceName,n.createdAt??null,n.mapSettings??n.experimentalMap);
+  if(created&&Number.isFinite(n.mapPaletteSeed))created.mapPaletteSeed=n.mapPaletteSeed;
+ });
  state.x=Number.isFinite(d.x)?d.x:innerWidth/2;
  state.y=Number.isFinite(d.y)?d.y:innerHeight/2;
  state.scale=clampScale(Number.isFinite(d.scale)?d.scale:1);
@@ -2099,14 +2274,18 @@ function redo(){if(!state.redo.length)return;state.undo.push(snapshot());restore
 function cancelRecoveryIdle(){
  if(recoveryIdle){cancelIdleCallback(recoveryIdle);recoveryIdle=0}
 }
-function persistRecovery(){
+function persistRecovery(data=snapshotData()){
  if(recoveryLoading)return Promise.resolve(false);
- return recovery.save(snapshotData()).then(success=>{
+ const write=recovery.save(data).then(success=>{
   const hint=$('#hint');
+  recoverySaveFailed=!success;
   if(!success){hint.dataset.recoveryError='true';hint.style.opacity='1';hint.textContent='Local recovery could not be saved. Download your canvas with Ctrl/⌘+S.'}
   else if(hint.dataset.recoveryError){delete hint.dataset.recoveryError;hint.style.opacity='';hint.textContent=''}
   return success;
  });
+ recoveryWritePromise=write;
+ write.then(()=>{if(recoveryWritePromise===write)recoveryWritePromise=null},()=>{if(recoveryWritePromise===write)recoveryWritePromise=null});
+ return write;
 }
 function save(){
  if(recoveryLoading)return;
@@ -2124,6 +2303,10 @@ function save(){
 function flushSave(){
  clearTimeout(state.saveTimer);state.saveTimer=0;cancelRecoveryIdle();
  return persistRecovery();
+}
+async function flushPendingCanvasSave(){
+ if(recoverySaveFailed||state.saveTimer||recoveryIdle)return flushSave();
+ return recoveryWritePromise||true;
 }
 
 function positionEmptyIntro(){
@@ -2249,13 +2432,24 @@ async function focusIndexSubtopic(n,topic,expandSubtree=false){
   return;
  }
  const el=topic.el;if(!el?.isConnected)return;
+ const body=n.el.querySelector('.cardbody');
+ const markTarget=()=>{
+  el.classList.remove("index-target");void el.offsetWidth;el.classList.add("index-target");
+  setTimeout(()=>el.classList.remove("index-target"),1800);
+ };
+ if(readingScrollContext(n)){
+  // In reading focus, keep the camera still and scroll the card body to the heading.
+  const bodyRect=body.getBoundingClientRect(),elRect=el.getBoundingClientRect(),scale=state.scale;
+  body.scrollTop+=(elRect.top-bodyRect.top-56)/scale;
+  updateReadingProgress();markTarget();return;
+ }
+ clearReadingScroll();
  const rect=el.getBoundingClientRect();
  const point=worldPoint(rect.left,rect.top);
  const viewportWidth=innerWidth-($("#cardIndex").hidden?0:$("#cardIndex").offsetWidth+28);
  const scale=clampScale(Math.max(.5,Math.min(1.5,(viewportWidth-80)/n.el.offsetWidth)));
  moveTo(innerWidth-viewportWidth/2-(n.x+n.el.offsetWidth/2)*scale,110-point.y*scale,scale);
- el.classList.remove("index-target");void el.offsetWidth;el.classList.add("index-target");
- setTimeout(()=>el.classList.remove("index-target"),1800);
+ markTarget();
 }
 function renderIndexTopics(n,topics,container){
  const roots=[],stack=[];
@@ -2294,29 +2488,47 @@ function renderIndexTopics(n,topics,container){
  append(roots,container);
 }
 function setIndexDisclosure(panel,open){panel.hidden=!open}
-function reorderIndexCard(id,targetId,after=false){
- const source=state.notes.find(n=>String(n.id)===String(id)),target=state.notes.find(n=>String(n.id)===String(targetId));
- if(!source||!target||source===target)return;
- const notes=state.notes.filter(n=>n!==source),position=notes.indexOf(target)+(after?1:0);
- notes.splice(position,0,source);
- const group=indexGroups.find(g=>g.cards.includes(target.id)),oldGroup=indexGroups.find(g=>g.cards.includes(source.id));
- if(notes.every((n,i)=>n===state.notes[i])&&group===oldGroup)return;
- history();
- if(group!==oldGroup){for(const g of indexGroups)g.cards=g.cards.filter(id=>id!==source.id);if(group)group.cards.push(source.id)}
- state.notes=notes;layoutCards();save();
- if(indexFrame){cancelAnimationFrame(indexFrame);indexFrame=0}
- renderCardIndex();
-}
 const GROUP_COLORS=['#f97316','#ec4899','#8b5cf6','#3b82f6','#06b6d4','#22c55e','#eab308','#ef4444'];
 function randomGroupColor(){const unused=GROUP_COLORS.filter(color=>!indexGroups.some(g=>g.color===color)),colors=unused.length?unused:GROUP_COLORS;return colors[Math.floor(Math.random()*colors.length)]}
 let indexGroups=[],indexAnchor=null;
 const indexSelection=new Set();
 function restoreIndexGroups(groups){
  indexSelection.clear();indexAnchor=null;
- indexGroups=Array.isArray(groups)?groups.filter(g=>g&&typeof g.id==='string').map(g=>({id:g.id,name:String(g.name||'Group').slice(0,80),color:/^#[0-9a-f]{6}$/i.test(g.color)?g.color:'#8094ac',collapsed:g.collapsed===true,cards:Array.isArray(g.cards)?g.cards:[]})):[];
+ indexGroups=Array.isArray(groups)?groups.filter(g=>g&&typeof g.id==='string').map(g=>({id:g.id,name:String(g.name||'Group').slice(0,80),color:/^#[0-9a-f]{6}$/i.test(g.color)?g.color:'#8094ac',collapsed:g.collapsed===true,cards:Array.isArray(g.cards)?g.cards.map(Number).filter(Number.isFinite):[]})):[];
 }
-function groupChange(action){history();action();save();renderCardIndex()}
+function syncIndexSelection(){
+ const valid=new Set(state.notes.map(n=>n.id));
+ for(const id of indexSelection)if(!valid.has(id))indexSelection.delete(id);
+ for(const g of indexGroups)g.cards=g.cards.filter(id=>valid.has(id));
+ indexGroups=indexGroups.filter(g=>g.cards.length);
+}
+// Canonical display order: groups in order, their cards in state.notes order, ungrouped last.
+// Also keeps every group's card list synced to that canonical order.
+function orderedIndexNotes(){
+ syncIndexSelection();
+ const membership=new Map();for(const group of indexGroups)for(const id of group.cards)membership.set(id,group);
+ const buckets=new Map(indexGroups.map(group=>[group,[]])),ungrouped=[];
+ for(const note of state.notes){const group=membership.get(note.id);(group?buckets.get(group):ungrouped).push(note)}
+ for(const group of indexGroups)group.cards=buckets.get(group).map(n=>n.id);
+ return [...indexGroups.flatMap(group=>buckets.get(group)),...ungrouped];
+}
+function syncGroupOrder(){orderedIndexNotes()}
+function groupChange(action){history();action();syncGroupOrder();save();renderCardIndex()}
+function updateSelectionBar(){
+ const bar=$('#indexSelectionBar'),count=indexSelection.size;
+ bar.hidden=!count;
+ if(count){
+  $('#indexSelectionCount').textContent=`${count} selected`;
+  const oneGroup=indexGroups.find(g=>[...indexSelection].every(id=>g.cards.includes(id)));
+  const label=oneGroup?'Ungroup':'Group';
+  $('#indexGroupSelected').textContent=label;
+  $('#indexGroup').title=`${label} selected cards (Ctrl/⌘+G)`;
+  $('#indexGroup').setAttribute('aria-label',`${label} selected cards`);
+  $('#indexGroup').classList.toggle('active',Boolean(oneGroup));
+ }else $('#indexGroup').classList.remove('active');
+}
 function paintIndexSelection(){
+ syncIndexSelection();
  const notes=new Map(state.notes.map(n=>[String(n.id),n]));
  for(const entry of $('#indexEntries').querySelectorAll('.index-entry')){
   const n=notes.get(entry.dataset.indexCardId),picked=Boolean(n&&indexSelection.has(n.id));
@@ -2326,55 +2538,120 @@ function paintIndexSelection(){
   const g=indexGroups.find(g=>g.id===header.dataset.groupId),cards=state.notes.filter(n=>g?.cards.includes(n.id));
   header.classList.toggle('group-picked',cards.length>0&&cards.every(n=>indexSelection.has(n.id)));
  }
+ updateSelectionBar();
 }
 function selectIndexCard(n,event){
  const add=event.ctrlKey||event.metaKey;
+ const entries=[...$('#indexEntries').querySelectorAll('.index-entry:not([hidden])')].map(entry=>state.notes.find(n=>String(n.id)===entry.dataset.indexCardId)).filter(Boolean);
  if(event.shiftKey){
-  const entries=[...$('#indexEntries').querySelectorAll('.index-entry:not([hidden])')].map(entry=>state.notes.find(n=>String(n.id)===entry.dataset.indexCardId)).filter(Boolean);
-  const anchor=entries.findIndex(card=>card.id===indexAnchor),end=entries.indexOf(n);
+  const anchorId=indexAnchor??state.selected?.id??n.id;
+  const anchor=entries.findIndex(card=>card.id===anchorId),end=entries.indexOf(n);
   if(!add)indexSelection.clear();
-  if(anchor>=0&&end>=0)for(const card of entries.slice(Math.min(anchor,end),Math.max(anchor,end)+1))indexSelection.add(card.id);
-  else{indexSelection.add(n.id);indexAnchor=n.id}
+  if(anchor>=0&&end>=0){
+   for(const card of entries.slice(Math.min(anchor,end),Math.max(anchor,end)+1))indexSelection.add(card.id);
+   indexAnchor=anchorId;
+  }else{indexSelection.add(n.id);indexAnchor=n.id}
  }else if(add){if(indexSelection.has(n.id))indexSelection.delete(n.id);else indexSelection.add(n.id);indexAnchor=n.id}
  else{indexSelection.clear();indexSelection.add(n.id);indexAnchor=n.id}
  paintIndexSelection();
 }
 function toggleIndexGrouping(){
+ syncIndexSelection();
  const cards=state.notes.filter(n=>indexSelection.has(n.id));
  if(!cards.length&&state.selected){cards.push(state.selected);indexSelection.add(state.selected.id)}
- if(!cards.length)return;
- const group=indexGroups.find(g=>cards.every(n=>g.cards.includes(n.id)));
+ if(!cards.length){paintIndexSelection();return}
+ const ids=new Set(cards.map(n=>n.id));
+ const group=indexGroups.find(g=>g.cards.length>=ids.size&&[...ids].every(id=>g.cards.includes(id)));
  groupChange(()=>{
-  for(const g of indexGroups)g.cards=g.cards.filter(id=>!indexSelection.has(id));
+  for(const g of indexGroups)g.cards=g.cards.filter(id=>!ids.has(id));
   indexGroups=indexGroups.filter(g=>g.cards.length);
-  if(!group)indexGroups.push({id:crypto.randomUUID(),name:'New group',color:randomGroupColor(),collapsed:false,cards:cards.map(n=>n.id)});
+  if(!group)indexGroups.push({id:crypto.randomUUID(),name:`Group ${indexGroups.length+1}`,color:randomGroupColor(),collapsed:false,cards:cards.map(n=>n.id)});
  });
+ paintIndexSelection();
+ const hint=$("#hint");hint.textContent=group?`Ungrouped ${ids.size} cards`:`Grouped ${ids.size} cards`;
+ setTimeout(()=>{if(hint.textContent.startsWith(group?'Ungrouped':'Grouped'))hint.textContent=''},1800);
 }
 function indexGroupingKey(e){
- if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='g'&&!e.altKey&&!e.shiftKey&&!editor.classList.contains('open')&&!e.target.closest?.('input,textarea,select,[contenteditable="true"]')){
+ if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='g'&&!e.altKey&&!e.shiftKey&&!editor.classList.contains('open')&&!e.target.closest?.('input,textarea,select,[contenteditable="true"]')&&e.target!==$('#canvasSearch')){
   e.preventDefault();e.stopPropagation();toggleIndexGrouping();return true;
  }
  return false;
 }
+function ungroupIndexGroup(group){groupChange(()=>{indexGroups=indexGroups.filter(g=>g.id!==group.id)})}
 function indexGroupHeader(group){
- const header=document.createElement('div');header.className='index-group-header';header.dataset.groupId=group.id;header.style.setProperty('--group-color',group.color);header.tabIndex=0;header.title='Click to select group · Ctrl/⌘+G to ungroup';header.addEventListener('keydown',e=>{if(e.target.matches('input'))e.stopPropagation()});header.onclick=e=>{if(e.target.closest('input,button,details'))return;const cards=state.notes.filter(n=>group.cards.includes(n.id));if(!e.ctrlKey&&!e.metaKey)indexSelection.clear();for(const n of cards)indexSelection.add(n.id);indexAnchor=cards[0]?.id??null;paintIndexSelection()};
+ const header=document.createElement('div');header.className='index-group-header';header.dataset.groupId=group.id;header.style.setProperty('--group-color',group.color);header.tabIndex=0;header.title='Click the count to select the group · Ctrl/⌘+G to ungroup';
+ header.addEventListener('keydown',e=>{if(e.target.matches('input'))e.stopPropagation()});
+ header.onclick=e=>{
+  if(e.target.closest('button,input:not([type="color"]),details'))return;
+  const cards=state.notes.filter(n=>group.cards.includes(n.id));
+  if(!e.ctrlKey&&!e.metaKey)indexSelection.clear();
+  for(const n of cards)indexSelection.add(n.id);
+  indexAnchor=cards[0]?.id??null;paintIndexSelection();
+ };
+ const toggle=document.createElement('button');toggle.type='button';toggle.className='index-group-toggle';toggle.innerHTML=ICONS.chevron;toggle.setAttribute('aria-label','Toggle group');toggle.setAttribute('aria-expanded',String(!group.collapsed));toggle.onclick=()=>groupChange(()=>{group.collapsed=!group.collapsed});
  const name=document.createElement('input');name.value=group.name;name.maxLength=80;name.setAttribute('aria-label','Group name');name.onchange=()=>groupChange(()=>{group.name=name.value.trim()||'Group'});
  const color=document.createElement('input');color.type='color';color.value=group.color;color.title='Group color';color.setAttribute('aria-label','Group color');color.onchange=()=>groupChange(()=>{group.color=color.value});
- const toggle=document.createElement('button');toggle.type='button';toggle.className='index-group-toggle';toggle.innerHTML=ICONS.chevron;toggle.setAttribute('aria-label','Toggle group');toggle.setAttribute('aria-expanded',String(!group.collapsed));toggle.onclick=()=>groupChange(()=>{group.collapsed=!group.collapsed});
- const count=document.createElement('span');count.className='index-group-count';count.textContent=state.notes.filter(n=>group.cards.includes(n.id)).length;
+ const count=document.createElement('span'),totalCount=group.cards.length;count.className='index-group-count';count.textContent=totalCount;count.title=`${totalCount} card${totalCount===1?'':'s'} in this group · Click to select group`;
  const menu=document.createElement('details');menu.className='index-group-options';
- const summary=document.createElement('summary');summary.textContent='⋯';summary.title='Group options';summary.setAttribute('aria-label','Group options');
- const panel=document.createElement('div');panel.className='index-group-menu';const label=document.createElement('label');label.textContent='Group color';label.append(color);panel.append(label);menu.append(summary,panel);
+ const summary=document.createElement('summary');summary.textContent='···';summary.title='Group options';summary.setAttribute('aria-label','Group options');
+ const panel=document.createElement('div');panel.className='index-group-menu';
+ const label=document.createElement('label');label.textContent='Accent';label.append(color);
+ const ungroup=document.createElement('button');ungroup.type='button';ungroup.className='index-group-ungroup';ungroup.textContent='Ungroup';ungroup.onclick=()=>ungroupIndexGroup(group);
+ panel.append(label,ungroup);menu.append(summary,panel);
  header.append(toggle,name,count,menu);return header;
+}
+// Reorder cards through the canonical stack so every other card reflows with them.
+function commitIndexOrder(ordered,membershipOverrides=new Map()){
+ history();
+ syncIndexSelection();
+ state.notes=ordered;
+ if(membershipOverrides.size){
+  for(const [id,groupId] of membershipOverrides){
+   for(const g of indexGroups)g.cards=g.cards.filter(cardId=>cardId!==id);
+   if(groupId){const g=indexGroups.find(group=>group.id===groupId);if(g)g.cards.push(id)}
+  }
+ }
+ syncGroupOrder();
+ layoutCards(true);
+ fit(false);
+ save();
+ if(indexFrame){cancelAnimationFrame(indexFrame);indexFrame=0}
+ renderCardIndex();
+}
+function reorderIndexCards(ids,targetId,after=false){
+ const moving=new Set(ids.map(Number));
+ const ordered=orderedIndexNotes();
+ const block=ordered.filter(n=>moving.has(n.id));if(!block.length)return;
+ const rest=ordered.filter(n=>!moving.has(n.id));
+ const targetIndex=rest.findIndex(n=>String(n.id)===String(targetId));
+ if(targetIndex<0)return;
+ rest.splice(targetIndex+(after?1:0),0,...block);
+ const targetGroup=indexGroups.find(g=>g.cards.includes(Number(targetId)));
+ const overrides=new Map(block.map(n=>[n.id,targetGroup?.id??null]));
+ commitIndexOrder(rest,overrides);
+}
+function reorderIndexCard(id,targetId,after=false){
+ const ids=indexSelection.size>1&&indexSelection.has(Number(id))?[...indexSelection]:[Number(id)];
+ reorderIndexCards(ids,targetId,after);
+}
+function moveIndexCardBy(id,delta){
+ const ordered=orderedIndexNotes(),i=ordered.findIndex(n=>String(n.id)===String(id));
+ const next=ordered[i+delta];if(!next)return;
+ reorderIndexCard(id,next.id,delta>0);
+ const button=$("#indexEntries").querySelector(`[data-card-id="${id}"]`);
+ button?.focus({preventScroll:true});
+ revealIndexSelection();
+}
+function moveIndexCardsToGroup(ids,groupId){
+ const group=indexGroups.find(g=>g.id===groupId);if(!group)return;
+ commitIndexOrder([...state.notes],new Map(ids.map(id=>[Number(id),group.id])));
 }
 function renderCardIndex(){
  hidePaletteTitle();
  const list=$("#indexEntries"),fragment=document.createDocumentFragment();
+ const ordered=orderedIndexNotes();
  const membership=new Map();for(const group of indexGroups)for(const id of group.cards)membership.set(id,group);
  const positions=new Map(state.notes.map((n,i)=>[n.id,i]));
- const buckets=new Map(indexGroups.map(group=>[group,[]])),ungrouped=[];
- for(const note of state.notes){const group=membership.get(note.id);(group?buckets.get(group):ungrouped).push(note)}
- const ordered=[...indexGroups.flatMap(group=>buckets.get(group)),...ungrouped];
  let lastGroup=null;
  for(const n of ordered){
   const i=positions.get(n.id),group=membership.get(n.id);
@@ -2487,7 +2764,6 @@ $("#canvasSearch").addEventListener('keydown',e=>{
  }
 });
 
-let indexDragId=null,indexDropTarget=null,indexDropAfter=false;
 let indexRevealFrame=0;
 const paletteTitleTooltip=document.createElement("div");
 paletteTitleTooltip.id="paletteTitleTooltip";paletteTitleTooltip.className="palette-title-tooltip";paletteTitleTooltip.role="tooltip";paletteTitleTooltip.hidden=true;document.body.append(paletteTitleTooltip);
@@ -2520,42 +2796,89 @@ function setIndexView(view){
  revealIndexSelection();
 }
 $('#indexViewFlip').onclick=()=>setIndexView($('#indexViewFlip').dataset.indexView);
+$('#indexGroup').onclick=()=>toggleIndexGrouping();
+$('#indexGroupSelected').onclick=()=>toggleIndexGrouping();
+$('#indexClearSelection').onclick=()=>{indexSelection.clear();indexAnchor=null;paintIndexSelection()};
 try{setIndexView(localStorage.getItem("reflatex-index-view"))}catch{setIndexView("list")}
+let indexDragId=null,indexDragIds=[],indexDropTarget=null,indexDropAfter=false;
 function clearIndexDrop(){
  indexDropTarget?.classList.remove("index-drop-before","index-drop-after","index-group-drop");indexDropTarget=null;
+}
+function clearIndexDrag(){
+ clearIndexDrop();indexDragId=null;indexDragIds=[];
+ document.querySelectorAll("#indexEntries .index-dragging").forEach(el=>el.classList.remove("index-dragging"));
+}
+function beginIndexDrag(entry){
+ const id=Number(entry.dataset.indexCardId);
+ indexDragId=id;
+ indexDragIds=indexSelection.size>1&&indexSelection.has(id)?[...indexSelection]:[id];
+ for(const cardId of indexDragIds)$("#indexEntries .index-entry[data-index-card-id='"+cardId+"']")?.classList.add("index-dragging");
+}
+function indexDropOn(clientX,clientY){
+ const el=document.elementFromPoint(clientX,clientY);
+ if(!el||!$("#indexEntries").contains(el)){clearIndexDrop();return}
+ const header=el.closest('.index-group-header');
+ if(header){if(!indexDragIds.some(id=>indexGroups.find(g=>g.id===header.dataset.groupId)?.cards.includes(id))){clearIndexDrop();indexDropTarget=header;header.classList.add('index-group-drop')}return}
+ const entry=el.closest(".index-entry");
+ if(!entry||indexDragIds.includes(Number(entry.dataset.indexCardId))){clearIndexDrop();return}
+ clearIndexDrop();
+ const rect=(entry.querySelector(".index-row")||entry).getBoundingClientRect();
+ indexDropAfter=$("#cardIndex").dataset.view==="palette"?clientX>rect.left+rect.width/2:clientY>rect.top+rect.height/2;
+ indexDropTarget=entry;entry.classList.add(indexDropAfter?"index-drop-after":"index-drop-before");
+}
+function finishIndexDrop(){
+ const target=indexDropTarget,after=indexDropAfter,ids=[...indexDragIds];
+ if(!target||!ids.length)return clearIndexDrag();
+ if(target.classList.contains('index-group-header')){
+  const group=indexGroups.find(g=>g.id===target.dataset.groupId);
+  clearIndexDrag();if(group)moveIndexCardsToGroup(ids,group.id);
+ }else{
+  const id=target.dataset.indexCardId;
+  clearIndexDrag();reorderIndexCards(ids,id,after);
+ }
 }
 $("#indexEntries").addEventListener("dragstart",e=>{
  const entry=e.target.closest(".index-entry");
  if(!entry||e.target.closest(".index-edit,.index-subtopics")){e.preventDefault();return}
- indexDragId=entry.dataset.indexCardId;e.dataTransfer.effectAllowed="move";
- e.dataTransfer.setData("text/plain",indexDragId);entry.classList.add("index-dragging");
+ beginIndexDrag(entry);
+ e.dataTransfer.effectAllowed="move";e.dataTransfer.setData("text/plain",indexDragIds.join(","));
 });
 $("#indexEntries").addEventListener("dragover",e=>{
- if(indexDragId===null)return;
- const header=e.target.closest('.index-group-header');
- if(header){e.preventDefault();e.dataTransfer.dropEffect='move';clearIndexDrop();indexDropTarget=header;header.classList.add('index-group-drop');return}
- const entry=e.target.closest(".index-entry");
- if(!entry||entry.dataset.indexCardId===indexDragId){clearIndexDrop();return}
- e.preventDefault();e.dataTransfer.dropEffect="move";clearIndexDrop();
- const rect=entry.querySelector(".index-row").getBoundingClientRect();
- indexDropAfter=$("#cardIndex").dataset.view==="palette"?e.clientX>rect.left+rect.width/2:e.clientY>rect.top+rect.height/2;indexDropTarget=entry;
- entry.classList.add(indexDropAfter?"index-drop-after":"index-drop-before");
+ if(!indexDragIds.length)return;
+ e.preventDefault();e.dataTransfer.dropEffect="move";indexDropOn(e.clientX,e.clientY);
 });
 $("#indexEntries").addEventListener("drop",e=>{
- if(indexDragId===null||!indexDropTarget)return;
- if(indexDropTarget.classList.contains('index-group-header')){
-  e.preventDefault();const group=indexGroups.find(g=>g.id===indexDropTarget.dataset.groupId),n=state.notes.find(n=>String(n.id)===indexDragId);
-  clearIndexDrop();indexDragId=null;if(n)groupChange(()=>{for(const g of indexGroups)g.cards=g.cards.filter(id=>id!==n.id);if(group)group.cards.push(n.id)});return;
+ if(!indexDragIds.length)return;
+ e.preventDefault();indexDropOn(e.clientX,e.clientY);finishIndexDrop();
+});
+$("#indexEntries").addEventListener("dragend",clearIndexDrag);
+$("#indexEntries").addEventListener("dragleave",e=>{if(!e.currentTarget.contains(e.relatedTarget))clearIndexDrop()});
+// Touch / pen grip reordering (HTML5 drag-and-drop is unavailable on touch devices).
+let indexTouchDrag=null;
+$("#indexEntries").addEventListener("pointerdown",e=>{
+ if(e.pointerType==="mouse"||e.button!==0)return;
+ const grip=e.target.closest(".index-reorder");if(!grip)return;
+ const entry=grip.closest(".index-entry");if(!entry)return;
+ e.preventDefault();indexTouchDrag={id:e.pointerId,sx:e.clientX,sy:e.clientY,started:false};
+ try{grip.setPointerCapture(e.pointerId)}catch{}
+});
+$("#indexEntries").addEventListener("pointermove",e=>{
+ if(indexTouchDrag?.id!==e.pointerId)return;
+ e.preventDefault();
+ if(!indexTouchDrag.started){
+  if(Math.hypot(e.clientX-indexTouchDrag.sx,e.clientY-indexTouchDrag.sy)<8)return;
+  indexTouchDrag.started=true;
+  beginIndexDrag(e.target.closest(".index-entry")||$("#indexEntries .index-entry:has(.index-reorder:focus)"));
  }
- e.preventDefault();const target=indexDropTarget.dataset.indexCardId,after=indexDropAfter,id=indexDragId;
- clearIndexDrop();indexDragId=null;reorderIndexCard(id,target,after);
+ if(indexDragIds.length)indexDropOn(e.clientX,e.clientY);
 });
-$("#indexEntries").addEventListener("dragend",()=>{
- indexDragId=null;clearIndexDrop();$("#indexEntries .index-dragging")?.classList.remove("index-dragging");
-});
-$("#indexEntries").addEventListener("dragleave",e=>{
- if(!e.currentTarget.contains(e.relatedTarget))clearIndexDrop();
-});
+function endIndexTouchDrag(e){
+ if(indexTouchDrag?.id!==e.pointerId)return;
+ const started=indexTouchDrag.started;indexTouchDrag=null;
+ if(started)finishIndexDrop();else clearIndexDrag();
+}
+$("#indexEntries").addEventListener("pointerup",endIndexTouchDrag);
+$("#indexEntries").addEventListener("pointercancel",endIndexTouchDrag);
 function revealIndexSelection(){
  if(indexRevealFrame)cancelAnimationFrame(indexRevealFrame);
  if($("#cardIndex").hidden)return;
@@ -2640,11 +2963,10 @@ $('#cardIndex').addEventListener('keydown',e=>{
    buttons[Math.max(0,Math.min(buttons.length-1,index+offset))]?.focus();return;
   }
  }
- const grip=e.target.closest(".index-reorder");
- if(grip&&e.altKey&&(e.key==="ArrowUp"||e.key==="ArrowDown")){
-  e.preventDefault();const id=grip.closest(".index-entry").dataset.indexCardId;
-  const i=state.notes.findIndex(n=>String(n.id)===id),direction=e.key==="ArrowUp"?-1:1;
-  const target=state.notes[i+direction];if(target){reorderIndexCard(id,target.id,direction>0);$("#indexEntries").querySelector(`[data-index-card-id="${id}"] .index-reorder`)?.focus()}
+ const reorderTarget=e.target.closest(".index-reorder,[data-card-id]");
+ if(reorderTarget&&e.altKey&&(e.key==="ArrowUp"||e.key==="ArrowDown")){
+  e.preventDefault();const id=reorderTarget.dataset.cardId||reorderTarget.closest(".index-entry")?.dataset.indexCardId;
+  if(id)moveIndexCardBy(id,e.key==="ArrowUp"?-1:1);
   return;
  }
  if(!e.altKey&&(e.key==="ArrowRight"||e.key==="ArrowLeft")&&e.target.matches("[data-card-id],.index-subtopic")){
@@ -2684,7 +3006,14 @@ $('#indexEntries').addEventListener('click',e=>{
   if(!state.notes.includes(n))return;
   selectIndexCard(n,e);if(e.ctrlKey||e.metaKey||e.shiftKey){e.preventDefault();return}
   if(innerWidth<700)setIndexOpen(false);
-  select(n);focusSelected('readable').then(()=>{if(state.selected===n)highlightCanvasSearch(true)});
+  select(n);clearReadingScroll();
+  const body=n.el.querySelector('.cardbody');if(body){body.scrollTop=0;body.scrollLeft=0}
+  focusSelected('readable').then(()=>{
+   if(state.selected!==n)return;
+   const focusedBody=n.el.querySelector('.cardbody');
+   if(focusedBody){focusedBody.scrollTop=0;focusedBody.scrollLeft=0;updateReadingProgress()}
+   highlightCanvasSearch(true);
+  });
  };
  if((e.pointerType==='touch'||performance.now()-indexTouchAt<100)&&!e.ctrlKey&&!e.metaKey&&!e.shiftKey){
   e.preventDefault();
@@ -2711,9 +3040,9 @@ function rememberCardView(n){
  (n.modeViews||={})[n.type]={...n.navigationView};
 }
 function select(n){
- if(state.selected===n&&(!n||n.el.classList.contains("selected")))return;
+ if(state.selected===n&&(!n||n.el.classList.contains("selected"))){if(n?.type==='map'&&n.mapDeferred)ensureMapRendered(n);return}
  if(state.selected!==n)rememberCardView(state.selected);
- if(state.selected!==n)state.spaceFocusStep=0;
+ if(state.selected!==n){state.spaceFocusStep=0;clearReadingScroll()}
 
  state.selected?.el.classList.remove("selected");
  state.selected=n;if(n){
@@ -2722,6 +3051,7 @@ function select(n){
   n.el.classList.remove("offscreen");
   n.el.classList.add("selected");
   n.el.querySelector('.cardbody')?.querySelectorAll('img').forEach(image=>{if(image.loading==='lazy')image.loading='eager'});
+  if(n.type==='map'&&n.mapDeferred)ensureMapRendered(n);
  }
  highlightCanvasSearch();
  const current=$("#indexEntries [aria-current='true']");current?.setAttribute("aria-current","false");
@@ -2732,34 +3062,43 @@ function select(n){
 
 }
 
-function canvasPayload(){
+function hydrateRecoveryCards(records=[]){
+ for(const n of records){
+  if(typeof n.md!=="string")continue;
+  const created=n.type==="map"
+   ? makeMap(n.md,n.x||0,n.y||0,n.mapWidth||n.w||960,n.mapHeight||n.h||640,false,n.id,n.mapColor??"default",n.mapFont,n.size,n.highlights,n.sourceName,n.createdAt??null,n.mapSettings??n.experimentalMap,true)
+   : makeNote(n.md,n.x||0,n.y||0,n.w||600,false,n.id,typeof n.font==="string"?n.font:"mono",n.size,n.mapColor??"default",n.mapFont,n.mapWidth,n.mapHeight,n.highlights,n.sourceName,n.createdAt??null,n.mapSettings??n.experimentalMap);
+  if(created&&Number.isFinite(n.mapPaletteSeed))created.mapPaletteSeed=n.mapPaletteSeed;
+ }
+}
+function noteToRecoveryRecord(note){
+ const map=note.type==="map",markdown=typeof note.md==="string"?note.md:note.markdown;
+ return {id:note.id,md:markdown,x:Number.isFinite(note.x)?note.x:0,y:Number.isFinite(note.y)?note.y:0,w:map?(note.mapWidth||note.width||note.w||960):(note.width||note.w||600),h:map?(note.mapHeight||note.height||note.h||640):undefined,mapWidth:note.mapWidth,mapHeight:note.mapHeight,font:note.font||"mono",size:note.size||"80",type:map?"map":"note",mapColor:note.mapColor||"default",highlights:note.highlights||[],mapFont:note.mapFont||"modern",sourceName:note.sourceName||undefined,createdAt:note.createdAt,mapSettings:note.mapSettings||note.experimentalMap||undefined,mapPaletteSeed:note.mapPaletteSeed||undefined};
+}
+function applyStoredCanvasMetadata(data){
+ clearReadingScroll();
+ const maxId=(data.notes||[]).reduce((max,note)=>Math.max(max,Number(note.id)||0),0);
+ state.nextId=data.nextId||maxId+1;
+ state.layoutMode=data.layoutMode==='reading'?'reading':'compact';state.overviewActive=true;state.spaceFocusStep=0;
+ state.x=Number.isFinite(data.x)?data.x:innerWidth/2;state.y=Number.isFinite(data.y)?data.y:innerHeight/2;state.scale=clampScale(Number.isFinite(data.scale)?data.scale:1);
+ restoreIndexGroups(data.groups);
+}
+function canvasPayload(notes=state.notes,metadata=null){
+ const readNotes=notes.map(noteToRecoveryRecord);
+ const meta=metadata||snapshotData();
  return {
   format:"RefLatex Canvas",
   version:1,
   createdWith:"refLatex PureRef-style canvas",
   savedAt:new Date().toISOString(),
   camera:{
-   x:state.x,y:state.y,scale:state.scale
+   x:Number.isFinite(meta.x)?meta.x:state.x,y:Number.isFinite(meta.y)?meta.y:state.y,scale:Number.isFinite(meta.scale)?meta.scale:state.scale
   },
-  nextId:state.nextId,
-  layoutMode:state.layoutMode,
-  overviewActive:state.overviewActive,
-  groups:indexGroups,readingCards:[...readingSession.cards.keys()],
-  notes:state.notes.map(n=>({
-   id:n.id,
-   markdown:n.md,
-   type:n.type||"note",
-   x:n.x,
-   y:n.y,
-   width:n.type==="map"?(n.mapWidth||n.width||n.el.offsetWidth):(n.width||n.el.offsetWidth),
-   height:n.type==="map"?(n.mapHeight||n.el.offsetHeight):undefined,
-   mapWidth:n.mapWidth,
-   mapHeight:n.mapHeight,
-   font:n.font||"mono",
-   size:n.size||"80",
-   mapColor:n.mapColor||"default",
-   highlights:n.highlights||[],mapFont:n.mapFont||"modern",sourceName:n.sourceName||undefined,createdAt:n.createdAt,mapSettings:n.mapSettings||undefined
-  }))
+  nextId:meta.nextId||state.nextId,
+  layoutMode:meta.layoutMode||state.layoutMode,
+  overviewActive:meta.overviewActive===true,
+  groups:meta.groups||indexGroups,readingCards:meta.readingCards||[...readingSession.cards.keys()],
+  notes:readNotes.map(n=>({id:n.id,markdown:n.md,type:n.type,x:n.x,y:n.y,width:n.w,height:n.type==="map"?n.h:undefined,mapWidth:n.mapWidth,mapHeight:n.mapHeight,font:n.font,size:n.size,mapColor:n.mapColor,highlights:n.highlights,mapFont:n.mapFont,sourceName:n.sourceName,createdAt:n.createdAt,mapSettings:n.mapSettings,mapPaletteSeed:n.mapPaletteSeed}))
  };
 }
 function canvasContentSignature(data=canvasPayload()){
@@ -2783,8 +3122,9 @@ function hasUnsavedCanvasWork(){
  return canvasContentSignature()!==savedCanvasContent;
 }
 
-function downloadCanvas(){
- const data=canvasPayload();
+async function downloadCanvas(){
+ await flushSave();
+ const stored=await recovery.read(),data=canvasPayload(stored?.notes||state.notes,stored||snapshotData());
  const blob=new Blob([JSON.stringify(data,null,2)],{type:"application/json"});
  const url=URL.createObjectURL(blob);
  const a=document.createElement("a");
@@ -2795,7 +3135,7 @@ function downloadCanvas(){
  document.body.appendChild(a);
  a.click();
  a.remove();
- markCanvasSaved(data);flushSave();
+ markCanvasSaved(canvasPayload());await flushSave();
  setTimeout(()=>URL.revokeObjectURL(url),1000);
 
  $("#hint").textContent="Canvas saved";
@@ -2808,13 +3148,22 @@ function openCanvasFile(file){
 
  const reader=new FileReader();
 
- reader.onload=()=>{
+ reader.onload=async()=>{
   try{
    const data=JSON.parse(reader.result);
 
    if(!data || !Array.isArray(data.notes)){
     throw new Error("Invalid ConceptCards canvas file");
    }
+   const used=new Set();let generatedId=Math.max(1,Number(data.nextId)||1);
+   for(const note of data.notes){
+    if(typeof note.markdown!=="string")continue;
+    if(!Number.isFinite(Number(note.id))||used.has(Number(note.id)))note.id=generatedId++;
+    else{note.id=Number(note.id);generatedId=Math.max(generatedId,note.id+1)}
+    used.add(note.id);
+   }
+   const validNotes=data.notes.filter(note=>typeof note.markdown==="string");
+   const fullRecords=validNotes.map(noteToRecoveryRecord);
    canvasDocumentName=String(file.name||'').replace(/\.json$/i,'').trim()||'ConceptCards';
    document.title=`${canvasDocumentName} — ConceptCards`;
    restoreIndexGroups(data.groups);
@@ -2824,19 +3173,14 @@ function openCanvasFile(file){
    state.notes.forEach(disposeCard);
    state.notes=[];
    state.selected=null;
-
-   data.notes.forEach(n=>{
-    if(typeof n.markdown!=="string")return;
-    const x=Number.isFinite(n.x)?n.x:0,y=Number.isFinite(n.y)?n.y:0;
-    const width=Number.isFinite(n.width)?n.width:600,id=Number.isFinite(n.id)?n.id:null;
+   for(const n of fullRecords){
+    const x=n.x,y=n.y,width=n.w;
     n.type==="map"
-      ? makeMap(n.markdown,x,y,width,Number.isFinite(n.height)?n.height:640,false,id,n.mapColor??"default",n.mapFont,n.size,n.highlights,n.sourceName,n.createdAt??null,n.mapSettings??n.experimentalMap)
-      : makeNote(n.markdown,x,y,width,false,id,typeof n.font==="string"?n.font:"mono",n.size,n.mapColor??"default",n.mapFont,n.mapWidth,n.mapHeight,n.highlights,n.sourceName,n.createdAt??null,n.mapSettings??n.experimentalMap);
-   });
+      ? makeMap(n.md,x,y,width,n.h,false,n.id,n.mapColor,n.mapFont,n.size,n.highlights,n.sourceName,n.createdAt,n.mapSettings,true)
+      : makeNote(n.md,x,y,width,false,n.id,n.font,n.size,n.mapColor,n.mapFont,n.mapWidth,n.mapHeight,n.highlights,n.sourceName,n.createdAt,n.mapSettings);
+   }
 
-   state.nextId=Number.isFinite(data.nextId)
-    ? data.nextId
-    : Math.max(0,...state.notes.map(n=>n.id||0))+1;
+   state.nextId=Math.max(Number.isFinite(data.nextId)?data.nextId:1,generatedId);
    restoreReadingSession(data.readingCards);
 
    if(data.camera){
@@ -2858,6 +3202,9 @@ function openCanvasFile(file){
    world.style.willChange=overviewRendering?'transform':'';
    empty();
    markCanvasSaved();
+   const recoveryData={...snapshotData(),notes:fullRecords};
+   const persisted=await persistRecovery(recoveryData);
+   if(!persisted)throw new Error('The canvas could not be saved to local recovery storage.');
    save();
 
    $("#hint").textContent=`Opened ${file.name}`;
@@ -2879,7 +3226,7 @@ function newBlankCanvas(){
  canvasDocumentName='';document.title='ConceptCards — Markdown & Mind Map Board';
  restoreIndexGroups([]);
  interruptCamera();clearTimeout(state.saveTimer);closeEditor();
- state.notes.forEach(disposeCard);state.notes=[];state.selected=null;
+ state.notes.forEach(disposeCard);state.notes=[];state.selected=null;clearReadingScroll();
  state.nextId=1;state.undo=[];state.redo=[];state.historyLock=false;state.spaceFocusStep=0;
  state.layoutMode='compact';state.overviewActive=false;
  resetReadingSession();
@@ -2908,17 +3255,21 @@ async function importMarkdownFiles(fileList){
   if(readable){
    history();
    const font=newCardFont();
-   for(const [i,result] of contents.entries())if(result.status==='fulfilled'){
-    makeNote(result.value,0,0,600,false,null,font,'80',newCardTheme(),'modern',null,null,[],files[i].name);
-   }
-   select(state.notes.at(-1));arrange(false,false);
+   const imported=contents.map((result,i)=>result.status==='fulfilled'?{md:result.value,name:files[i].name}:null).filter(Boolean);
+   for(const item of imported)makeNote(item.md,0,0,600,false,null,font,'80',newCardTheme(),'modern',null,null,[],item.name);
+   clearReadingScroll();layoutCards();state.overviewActive=true;state.spaceFocusStep=0;
+   select(state.notes.at(-1));sync();apply();empty();fit(false);save();
   }
   const failures=contents.flatMap((result,i)=>result.status==='rejected'?[files[i].name]:[]);
   const count=files.length-failures.length;
   $("#hint").textContent=`Imported ${count} Markdown file${count===1?'':'s'}`;
   setTimeout(()=>$("#hint").textContent='',2600);
   if(failures.length)alert(`Could not read: ${failures.join(', ')}`);
- }catch(error){alert(`Could not import Markdown files: ${error.message}`)}
+ }catch(error){
+  state.historyLock=false;
+  if(state.notes.length){sync();apply();empty();fit(false);save()}
+  alert(`Could not import Markdown files: ${error.message}`)
+ }
  finally{importingMarkdown=false;button.disabled=false;button.removeAttribute('aria-busy')}
 }
 
@@ -2961,7 +3312,10 @@ const n={id:id??state.nextId++,md,x,y,font:normalizeCardFont(font),size:normaliz
  });
  el.addEventListener("dblclick",e=>{
   if(e.target.closest(".cardactions,.resize"))return;
-  e.preventDefault();e.stopPropagation();editNote(n);
+  e.preventDefault();e.stopPropagation();
+  const body=el.querySelector('.cardbody'),word=wordRangeAtPoint(e.clientX,e.clientY,body);
+  if(word)captureRangeSelection(body,word);
+  editNote(n);
  });
  el.querySelector("[data-edit]").onclick=()=>editNote(n);
  el.querySelector("[data-delete]").onclick=()=>deleteNote(n);
@@ -2978,7 +3332,9 @@ const n={id:id??state.nextId++,md,x,y,font:normalizeCardFont(font),size:normaliz
  el.querySelector("[data-size]").onchange=e=>{
   history();n.size=normalizeCardSize(e.target.value);el.dataset.fontSize=n.size;
   el.querySelector(".cardbody").style.setProperty("--card-font-scale",String(Number(n.size)/100));
-  syncMapAppearance(n);save();
+  syncMapAppearance(n);
+  if(readingScrollCard===n.el)refreshReadingScroll(n);
+  save();
  };
  el.querySelector("[data-size]").onfocus=()=>select(n);
  el.querySelectorAll(".resize").forEach(r=>r.onpointerdown=e=>{
@@ -2988,12 +3344,12 @@ const n={id:id??state.nextId++,md,x,y,font:normalizeCardFont(font),size:normaliz
  empty();
  return n;
 }
-function makeMap(md,x,y,w=null,h=null,record=true,id=null,mapColor=newCardTheme(),mapFont=newCardFont(),size="80",highlights=[],sourceName='',createdAt=new Date().toISOString(),mapSettings=null){
+function makeMap(md,x,y,w=null,h=null,record=true,id=null,mapColor=newCardTheme(),mapFont=newCardFont(),size="80",highlights=[],sourceName='',createdAt=new Date().toISOString(),mapSettings=null,deferRender=false){
  if(record)history();
  const viewport=mapViewportSize();
  const width=Math.max(Math.min(300,Math.max(200,innerWidth-24)),Math.min(1600,w||viewport.width));
  const height=Math.max(320,h||viewport.height);
-const n={id:id??state.nextId++,md,x,y,width,mapWidth:width,mapHeight:height,type:"map",mapColor:validCardColor(mapColor)?mapColor:"default",mapFont:normalizeCardFont(mapFont),font:normalizeCardFont(mapFont),size:normalizeCardSize(size),createdAt:typeof createdAt==='string'&&Number.isFinite(Date.parse(createdAt))?createdAt:null,mapSettings:{layout:defaultMapLayout,style:defaultMapNodeTheme,...(normalizeMapSettings(mapSettings)||{})},highlights,sourceName:typeof sourceName==='string'?sourceName:'',el:null,mapInstance:null};
+const n={id:id??state.nextId++,md,x,y,width,mapWidth:width,mapHeight:height,type:"map",mapColor:validCardColor(mapColor)?mapColor:"default",mapFont:normalizeCardFont(mapFont),font:normalizeCardFont(mapFont),size:normalizeCardSize(size),createdAt:typeof createdAt==='string'&&Number.isFinite(Date.parse(createdAt))?createdAt:null,mapSettings:{layout:defaultMapLayout,style:defaultMapNodeTheme,...(normalizeMapSettings(mapSettings)||{})},mapPaletteSeed:1+Math.floor(Math.random()*0x7fffffff),highlights,sourceName:typeof sourceName==='string'?sourceName:'',el:null,mapInstance:null};
  migrateCardHighlights(n);
  state.nextId=Math.max(state.nextId,n.id+1);
  const el=document.createElement("article");
@@ -3018,7 +3374,13 @@ const n={id:id??state.nextId++,md,x,y,width,mapWidth:width,mapHeight:height,type
   if(e.button!==0||e.target.closest(".cardactions,.resize,a,button"))return;
   select(n);
  });
- el.addEventListener("dblclick",e=>{if(!e.target.closest(".cardactions,.resize")){e.preventDefault();e.stopPropagation();editNote(n)}});
+ el.addEventListener("dblclick",e=>{
+  if(e.target.closest(".cardactions,.resize"))return;
+  e.preventDefault();e.stopPropagation();
+  const body=el.querySelector('.cardbody'),word=wordRangeAtPoint(e.clientX,e.clientY,body);
+  if(word)captureRangeSelection(body,word);
+  editNote(n);
+ });
  el.querySelector("[data-map-open]").onclick=()=>openMapTab(n);
  el.querySelector("[data-card-open]").onclick=()=>openCardTab(n);
  el.querySelector("[data-edit]").onclick=()=>editNote(n);
@@ -3028,9 +3390,14 @@ const n={id:id??state.nextId++,md,x,y,width,mapWidth:width,mapHeight:height,type
   setCardColorTheme(n,e.target.value);
  };
  el.querySelector("[data-font]").onchange=e=>{history();applyCardFont(n,e.target.value);save()};
- el.querySelector("[data-size]").onchange=e=>{history();n.size=e.target.value;el.dataset.fontSize=n.size;el.querySelector(".cardbody").style.setProperty("--card-font-scale",String(Number(n.size)/100));syncMapAppearance(n);save()};
+ el.querySelector("[data-size]").onchange=e=>{history();n.size=e.target.value;el.dataset.fontSize=n.size;el.querySelector(".cardbody").style.setProperty("--card-font-scale",String(Number(n.size)/100));syncMapAppearance(n);if(readingScrollCard===n.el)refreshReadingScroll(n);save()};
  el.querySelectorAll(".resize").forEach(r=>r.onpointerdown=e=>{if(e.button===0)startResize(e,n,r.dataset.side)});
- n.mapReady=renderMap(n);empty();return n;
+ if(deferRender){
+  n.mapDeferred=true;
+  const body=el.querySelector('.cardbody');body.innerHTML='<div class="map-loading map-deferred"><span>Mind map paused to keep the canvas fast</span><button type="button" data-load-map>Load map</button></div>';
+  body.querySelector('[data-load-map]').onclick=event=>{event.stopPropagation();select(n);ensureMapRendered(n)};
+ }else n.mapReady=renderMap(n);
+ empty();return n;
 }
 let panApplyFrame=0,pendingPenCanvasPan=null,suppressCanvasClickUntil=0;
 window.addEventListener("pointermove",e=>{
@@ -3088,10 +3455,19 @@ function finishCanvasDrag(pointerId=null){
  document.body.classList.remove("canvas-panning");
  if(resized){
   suppressCanvasClickUntil=performance.now()+500;
+  const wasReading=readingScrollCard===resized.n.el&&resized.n.type==='note';
+  const body=resized.n.el.querySelector('.cardbody'),scrollTop=body?.scrollTop||0,scrollLeft=body?.scrollLeft||0;
+  if(wasReading)clearReadingScroll();
   const x=resized.n.x,y=resized.n.y;
   layoutCards();
   state.x+=(x-resized.n.x)*state.scale;state.y+=(y-resized.n.y)*state.scale;
-  sync();apply();save();
+  sync();apply();
+  if(wasReading&&state.selected===resized.n){
+   ensureReadingScroll(resized.n);
+   if(body){body.scrollTop=scrollTop;body.scrollLeft=scrollLeft}
+   updateReadingProgress();
+  }
+  save();
  }
  else finishCameraMotion();
 }
@@ -3249,6 +3625,19 @@ canvas.addEventListener("wheel",e=>{
   queueWheelZoom(canvasWheelExponent(e),e.clientX,e.clientY,!pinch&&(e.deltaMode!==0||Math.abs(e.deltaY)>=40));
   return;
  }
+ const scroll=readingScrollContext();
+ if(scroll){
+  const d=wheelUnitDelta(e);
+  let dx=d.x,dy=d.y;
+  if(e.shiftKey&&Math.abs(dx)<Math.abs(dy)){dx+=dy;dy=0}
+  // Horizontal reading gestures release internal scroll so the canvas can pan sideways freely.
+  if(Math.abs(dx)>Math.abs(dy)*0.5)releaseReadingScrollForZoom();
+  else{
+   scroll.body.scrollTop+=dy*navigation.scroll;
+   updateReadingProgress();
+   return;
+  }
+ }
  const d=wheelUnitDelta(e);
  if(!wheelScrollTimer)interruptCamera();
  clearTimeout(wheelScrollTimer);
@@ -3269,6 +3658,9 @@ function updateHandUI(){
  button.title=state.hand?"Wheel zoom mode (H switches to scrolling)":"Wheel scroll mode (H switches to zooming)";
  button.setAttribute('aria-label',button.title);
  canvas.style.cursor=state.hand?"grab":"default";
+ if(state.hand)clearReadingScroll();
+ else if(state.selected&&state.spaceFocusStep===2)ensureReadingScroll(state.selected);
+ updateReadingProgress();
 }
 
 const touches=new Map();let gesture=null,touchFrame=0;
@@ -3287,7 +3679,9 @@ function flushTouch(){
   state.x=gesture.ox+(points[0].x-gesture.x)*navigation.drag;state.y=gesture.oy+(points[0].y-gesture.y)*navigation.drag;
  }else if(points.length>=2&&gesture?.type==="pinch"){
   const[a,b]=points,cx=(a.x+b.x)/2,cy=(a.y+b.y)/2;
-  state.scale=clampScale(gesture.s*(Math.hypot(a.x-b.x,a.y-b.y)/gesture.d)**navigation.pinch);
+  const ns=clampScale(gesture.s*(Math.hypot(a.x-b.x,a.y-b.y)/gesture.d)**navigation.pinch);
+  if(ns!==state.scale)releaseReadingScrollForZoom();
+  state.scale=ns;
   state.x=cx-gesture.w.x*state.scale;state.y=cy-gesture.w.y*state.scale;
  }
  sync();markCameraMoving();apply();
@@ -3372,10 +3766,69 @@ textHighlighter.addEventListener('keydown',e=>{
  if(e.key==='Escape')hideTextHighlighter();
  if(e.key==='Backspace'&&!e.ctrlKey&&!e.metaKey&&!e.altKey&&!e.shiftKey&&clearSelectedTextHighlight())e.preventDefault();
 });
+// Map node text is reordered and whitespace-collapsed relative to Markdown,
+// so translate map-mode selections into canonical rendered-Markdown coordinates.
+function canonicalHighlight(n,selected){
+ if(n.type!=='map'||!selected)return selected;
+ const mdRoot=document.createElement('div');mdRoot.innerHTML=renderCardMarkdown(n.md,[]);
+ const mdModel=ConceptTextHighlights.project(mdRoot),mapBody=n.el.querySelector('.cardbody');
+ const mapModel=ConceptTextHighlights.project(mapBody);
+ const norm=value=>String(value||'').replace(/\s+/g,' ').trim();
+ let compact='';const index=[];
+ for(let i=0;i<mdModel.text.length;i++){
+  const ch=mdModel.text[i];
+  if(/\s/.test(ch)){if(compact&&!compact.endsWith(' ')){compact+=' ';index.push(i)}}
+  else{compact+=ch;index.push(i)}
+ }
+ const all=[...mapBody.querySelectorAll('.markmap-node')];
+ // mapModel.text follows visual DOM order; locate each node's map span there.
+ const mapSpans=new Map();let mapCursor=0;
+ for(const el of all){
+  const text=ConceptTextHighlights.project(el).text;if(!text)continue;
+  const mapStart=mapModel.text.indexOf(text,mapCursor);if(mapStart<0)continue;
+  const mapEnd=mapStart+text.length;mapSpans.set(el,{mapStart,mapEnd});mapCursor=mapEnd;
+ }
+ // state.path preserves source document order even when layouts reorder nodes.
+ const ordered=all.filter(el=>el.__data__?.state?.path&&mapSpans.has(el)).sort((a,b)=>{
+  const pa=a.__data__.state.path.split('.').map(Number),pb=b.__data__.state.path.split('.').map(Number);
+  for(let i=0;i<Math.max(pa.length,pb.length);i++)if((pa[i]||0)!==(pb[i]||0))return (pa[i]||0)-(pb[i]||0);
+  return 0;
+ });
+ const segments=[];let mdCursor=0;
+ for(const el of ordered){
+  const q=norm(ConceptTextHighlights.project(el).text),pos=compact.indexOf(q,mdCursor);if(pos<0)continue;
+  const mdStart=index[pos],mdEnd=index[pos+q.length-1]+1;
+  segments.push({...mapSpans.get(el),mdStart,mdEnd});mdCursor=pos+q.length;
+ }
+ const seg=segments.find(s=>selected.start>=s.mapStart&&selected.end<=s.mapEnd)||segments.find(s=>selected.start<s.mapEnd&&selected.end>s.mapStart);
+ const mapContext=mapModel.text.slice(Math.max(0,selected.start-40),Math.min(mapModel.text.length,selected.end+40));
+ if(seg){
+  const span=Math.max(1,seg.mapEnd-seg.mapStart),mdSpan=Math.max(1,seg.mdEnd-seg.mdStart);
+  const start=seg.mdStart+Math.round((selected.start-seg.mapStart)/span*mdSpan);
+  const end=Math.min(seg.mdEnd,start+Math.max(1,Math.round((selected.end-selected.start)/span*mdSpan)));
+  const quote=mdModel.text.slice(start,end);
+  if(quote.trim())return {...selected,start,end,quote,mapStart:selected.start,mapEnd:selected.end,mapContext,canonicalContext:mdModel.text.slice(Math.max(0,start-40),Math.min(mdModel.text.length,end+40))};
+ }
+ const q=norm(selected.quote),positions=[];
+ for(let i=compact.indexOf(q);i>=0;i=compact.indexOf(q,i+1))positions.push(i);
+ let hit=positions.length===1?positions[0]:null;
+ if(hit===null){
+  for(const pad of [24,64,128]){
+   const ctx=norm(mapModel.text.slice(Math.max(0,selected.start-pad),Math.min(mapModel.text.length,selected.end+pad)));
+   const parts=ctx.split(q);
+   if(parts.length===2){const pos=compact.indexOf(ctx);if(pos>=0){hit=pos+parts[0].length;break}}
+  }
+ }
+ if(hit!==null){
+  const start=index[hit],end=index[hit+q.length-1]+1,quote=mdModel.text.slice(start,end);
+  if(quote.trim())return {...selected,start,end,quote,mapStart:selected.start,mapEnd:selected.end,mapContext,canonicalContext:mdModel.text.slice(Math.max(0,start-40),Math.min(mdModel.text.length,end+40))};
+ }
+ return {...selected,mapStart:selected.start,mapEnd:selected.end,context:mapContext};
+}
 textHighlighter.addEventListener('click',e=>{
  const button=e.target.closest('button'),n=textHighlighter.card;if(!button||!n)return;
  if(textHighlighter.source!==n.md){hideTextHighlighter();return}
- const selected=textHighlighter.sourceRange,ids=textHighlighter.existing,color=button.dataset.highlightColor;
+ const selected=canonicalHighlight(n,textHighlighter.sourceRange),ids=textHighlighter.existing,color=button.dataset.highlightColor;
  if(!selected||(!color&&!ids.length)){hideTextHighlighter();return}
  history();
  if(color){
@@ -3383,6 +3836,8 @@ textHighlighter.addEventListener('click',e=>{
   else n.highlights.push(ConceptTextHighlights.create(selected,color));
  }else n.highlights=n.highlights.filter(item=>!ids.includes(item.id));
  ConceptTextHighlights.paint(n.el.querySelector('.cardbody'),n.highlights);
+ for(const body of Object.values(n.viewBodies||{}))if(body&&body!==n.el.querySelector('.cardbody'))ConceptTextHighlights.paint(body,n.highlights);
+ if(readingScrollCard===n.el)refreshReadingScroll(n);
  save();hideTextHighlighter();getSelection()?.removeAllRanges();rememberCardTextSelection.current=null;
 });
 
@@ -3393,13 +3848,37 @@ function rememberCardTextSelection(){
  const card=element?.closest('.card'),body=card?.querySelector('.cardbody');
  if(!body||!body.contains(range.startContainer)||!body.contains(range.endContainer))return;
  const prefix=range.cloneRange();prefix.selectNodeContents(body);prefix.setEnd(range.startContainer,range.startOffset);
- rememberCardTextSelection.current={card,text:range.toString(),before:prefix.toString()};
+ const text=range.toString().trim();if(!text)return;
+ rememberCardTextSelection.current={card,text,before:prefix.toString()};
 }
 // Capture before clicking Edit transfers focus away from the rendered selection.
-world.addEventListener('pointerdown',rememberCardTextSelection,true);
-document.addEventListener('selectionchange',rememberCardTextSelection);
-function editorSelectionRange(n){
+world.addEventListener('pointerdown',e=>{
+ if(!window.getSelection()?.toString().trim())rememberCardTextSelection.current=null;
  rememberCardTextSelection();
+},true);
+document.addEventListener('selectionchange',rememberCardTextSelection);
+function wordRangeAtPoint(x,y,body){
+ const range=document.caretRangeFromPoint?document.caretRangeFromPoint(x,y):null;
+ if(!range||range.startContainer?.nodeType!==3||!body.contains(range.startContainer))return null;
+ const node=range.startContainer,text=node.nodeValue,offset=range.startOffset;
+ const wordChar=char=>/[\p{L}\p{N}_]/u.test(char);
+ let start=offset,end=offset;
+ while(start>0&&wordChar(text[start-1]))start--;
+ while(end<text.length&&wordChar(text[end]))end++;
+ if(start===end){
+  start=offset;end=offset;
+  while(start>0&&!/\s/.test(text[start-1]))start--;
+  while(end<text.length&&!/\s/.test(text[end]))end++;
+ }
+ if(end<=start)return null;
+ const result=document.createRange();result.setStart(node,start);result.setEnd(node,end);return result;
+}
+function captureRangeSelection(body,range){
+ const prefix=range.cloneRange();prefix.selectNodeContents(body);prefix.setEnd(range.startContainer,range.startOffset);
+ rememberCardTextSelection.current={card:body.closest('.card'),text:range.toString(),before:prefix.toString()};
+}
+function editorSelectionRange(n){
+ if(!rememberCardTextSelection.current)rememberCardTextSelection();
  const selection=rememberCardTextSelection.current;
  if(!selection||selection.card!==n.el||!selection.text)return {start:0,end:0};
  const text=selection.text,md=n.md;
@@ -3412,7 +3891,11 @@ function editorSelectionRange(n){
  for(const link of md.matchAll(/\[[^\]\n]*\]\(([^)]*)\)/g)){const start=link.index+link[0].lastIndexOf('](')+2;hidden.push([start,link.index+link[0].length])}
  const matches=[...md.matchAll(new RegExp(pattern,'g'))].filter(match=>!hidden.some(([start,end])=>match.index>=start&&match.index<end));
  const match=matches[occurrence];
- return match?{start:match.index,end:match.index+match[0].length}:{start:0,end:0};
+ if(match)return {start:match.index,end:match.index+match[0].length};
+ const lowered=md.toLowerCase(),needle=text.toLowerCase(),exact=[];
+ for(let i=lowered.indexOf(needle);i>=0;i=lowered.indexOf(needle,i+1))exact.push(i);
+ if(exact[occurrence]!==undefined)return {start:exact[occurrence],end:exact[occurrence]+text.length};
+ return {start:0,end:0};
 }
 function revealEditorSelection(start){
  const styles=getComputedStyle(source),mirror=document.createElement('div');
@@ -3488,11 +3971,11 @@ function openMapTab(n){
   const theme=validCardColor(n.mapColor)?n.mapColor:"default";
   const fontStylesheet=googleFontStylesheetUrl(n.mapFont);
   const fontLink=[fontStylesheet,googleFontStylesheetUrl(codeFontPreference)].filter((url,i,urls)=>url&&urls.indexOf(url)===i).map(url=>`<link rel="stylesheet" href="${escapeHtml(url)}">`).join("");
-  const colors=mapBranchPalette(theme);
+  const colors=mapBranchPalette(theme,mapBranchEffectPreference,mapPaletteSeed(n));
   const colorPayload=JSON.stringify(colors);
   const highlightPayload=JSON.stringify(n.highlights||[]).replace(/</g,"\\u003c");
   const highlightScript=escapeHtml(new URL("text-highlights.js",location.href).href);
-  const html=`<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${title}</title><link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>${fontLink}<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.22/dist/katex.min.css"><link rel="stylesheet" href="${stylesheet}"><style>:root{${readingStyleText()}}html,body{height:100%;margin:0}.card.map-window{position:fixed;inset:0;width:100%;height:100%;min-width:0;max-width:none;min-height:0;border:0;border-radius:0}.map-window .cardbody{height:100%;padding:0}.map-window .map-pane{height:100%;background:transparent}.map-window .map-pane>svg{width:100%;height:100%}</style></head><body class="${darkMode?"dark":""}"><article class="card map-card map-window" data-map-color="${theme}" data-custom-color="${/^#[0-9a-f]{6}$/i.test(theme)}" data-font="${normalizeCardFont(n.mapFont)}" data-map-style="${n.mapSettings?.style||'classic'}" data-font-size="${size}" style="${customColorStyle(theme)}--card-font-family:${escapeHtml(fontStack)};--map-font-family:${escapeHtml(fontStack)}"><div class="cardbody"><div class="map-pane"><svg id="map"></svg></div></div></article><script src="https://cdn.jsdelivr.net/npm/d3@7"><\/script><script src="https://cdn.jsdelivr.net/npm/katex@0.16.22/dist/katex.min.js"><\/script><script src="https://cdn.jsdelivr.net/npm/markmap-lib@0.18.12"><\/script><script src="https://cdn.jsdelivr.net/npm/markmap-view@0.18.12"><\/script><script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.12.0/highlight.min.js"><\/script><script src="${highlightScript}"><\/script><script src="${escapeHtml(new URL('markmap-layouts.js',location.href).href)}"><\/script><script>const md=${payload};const colors=${colorPayload};${mapBranchIndex.toString()};${mapBranchColor.toString()};const highlights=${highlightPayload};const root=new markmap.Transformer().transform(md).root;const depth=node=>node.state?.depth||0;const svg=document.querySelector("#map");const map=markmap.Markmap.create(svg,{autoFit:false,duration:350,maxWidth:${n.mapSettings?.wrapWidth||240},spacingHorizontal:82,spacingVertical:28,...(colors?{color:node=>mapBranchColor(node,colors)}:{}),lineWidth:node=>depth(node)===1?3:depth(node)===2?2:1.5,style:id=>"#"+id+" .markmap-link{stroke-linecap:round;stroke-linejoin:round}"});${enableMapLineWeights.toString()};enableMapLineWeights(svg,map);ConceptMarkmapLayouts.install(map,()=>(${JSON.stringify(n.mapSettings||{})}));${createWheelInputState.toString()};const wheelInput=createWheelInputState();${isTouchpadPinch.toString()};${wheelZoomSensitivity.toString()};${enableMapCameraFrames.toString()};let mapNavigation={drag:1};try{mapNavigation=JSON.parse(localStorage.getItem("reflatex-navigation")||"{}")}catch{}enableMapCameraFrames(svg,map,mapNavigation);${enableMapLocalFit.toString()};enableMapLocalFit(svg,map);(async()=>{await document.fonts.ready;await map.setData(root);svg.querySelectorAll("pre code").forEach(code=>{if(window.hljs){try{hljs.highlightElement(code)}catch{}}});ConceptTextHighlights.paint(document.querySelector(".map-pane"),highlights);await map.fit()})().catch(error=>{document.querySelector(".map-pane").textContent="Could not render this map: "+error.message});<\/script></body></html>`;
+  const html=`<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${title}</title><link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>${fontLink}<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.22/dist/katex.min.css"><link rel="stylesheet" href="${stylesheet}"><style>:root{${readingStyleText()}}html,body{height:100%;margin:0}.card.map-window{position:fixed;inset:0;width:100%;height:100%;min-width:0;max-width:none;min-height:0;border:0;border-radius:0}.map-window .cardbody{height:100%;padding:0}.map-window .map-pane{height:100%;background:transparent}.map-window .map-pane>svg{width:100%;height:100%}</style></head><body class="${darkMode?"dark":""}"><article class="card map-card map-window" data-map-color="${theme}" data-custom-color="${/^#[0-9a-f]{6}$/i.test(theme)}" data-font="${normalizeCardFont(n.mapFont)}" data-map-style="${n.mapSettings?.style||'classic'}" data-font-size="${size}" style="${customColorStyle(theme)}--card-font-family:${escapeHtml(fontStack)};--map-font-family:${escapeHtml(fontStack)}"><div class="cardbody"><div class="map-pane"><svg id="map"></svg></div></div></article><script src="https://cdn.jsdelivr.net/npm/d3@7"><\/script><script src="https://cdn.jsdelivr.net/npm/katex@0.16.22/dist/katex.min.js"><\/script><script src="https://cdn.jsdelivr.net/npm/markmap-lib@0.18.12"><\/script><script src="https://cdn.jsdelivr.net/npm/markmap-view@0.18.12"><\/script><script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.12.0/highlight.min.js"><\/script><script src="${highlightScript}"><\/script><script src="${escapeHtml(new URL('markmap-layouts.js',location.href).href)}"><\/script><script>const md=${payload};const colors=${colorPayload};${mapBranchIndex.toString()};${mapBranchColor.toString()};const highlights=${highlightPayload};const root=new markmap.Transformer().transform(md).root;const depth=node=>node.state?.depth||0;const svg=document.querySelector("#map");const map=markmap.Markmap.create(svg,{autoFit:false,duration:350,maxWidth:${n.mapSettings?.wrapWidth||240},spacingHorizontal:52,spacingVertical:${defaultMapSpacing},...(colors?{color:node=>mapBranchColor(node,colors)}:{}),lineWidth:node=>depth(node)===1?3:depth(node)===2?2:1.5,style:id=>"#"+id+" .markmap-link{stroke-linecap:round;stroke-linejoin:round}"});${enableMapLineWeights.toString()};enableMapLineWeights(svg,map);ConceptMarkmapLayouts.install(map,()=>(${JSON.stringify(n.mapSettings||{})}));${createWheelInputState.toString()};const wheelInput=createWheelInputState();${isTouchpadPinch.toString()};${wheelZoomSensitivity.toString()};${enableMapCameraFrames.toString()};let mapNavigation={drag:1};try{mapNavigation=JSON.parse(localStorage.getItem("reflatex-navigation")||"{}")}catch{}enableMapCameraFrames(svg,map,mapNavigation);${enableMapLocalFit.toString()};enableMapLocalFit(svg,map);(async()=>{await document.fonts.ready;await map.setData(root);svg.querySelectorAll("pre code").forEach(code=>{if(window.hljs){try{hljs.highlightElement(code)}catch{}}});ConceptTextHighlights.paint(document.querySelector(".map-pane"),highlights);await map.fit()})().catch(error=>{document.querySelector(".map-pane").textContent="Could not render this map: "+error.message});<\/script></body></html>`;
   const tab=window.open();if(!tab){alert("Allow pop-ups to open this mind map.");return}
   tab.document.write(html);tab.document.close();
 }
@@ -3510,6 +3993,7 @@ async function quickPaste(){
 }
 function disposeCard(n){
  cardVisits.delete(n);
+ if(readingScrollCard===n.el)clearReadingScroll();
  readingSession.cards.delete(n.id);
  readingSession.rows=[];
  n.mapCameraCleanup?.();n.mapCameraCleanup=null;
@@ -3522,6 +4006,8 @@ function deleteNote(n){
  const wasSelected=state.selected===n;
  if(wasSelected)select(null);
  disposeCard(n);state.notes=state.notes.filter(x=>x!==n);
+ for(const group of indexGroups)group.cards=group.cards.filter(id=>id!==n.id);
+ indexGroups=indexGroups.filter(group=>group.cards.length);
  if(wasSelected)select([...cardVisits].at(-1)||null);
  empty();save();
 }
@@ -3535,9 +4021,11 @@ function duplicate(){
  const c=n.type==="map"
   ? makeMap(n.md,n.x+45,n.y+45,n.mapWidth||n.el.offsetWidth,n.mapHeight||n.el.offsetHeight,true,null,n.mapColor,n.mapFont,n.size,n.highlights,n.sourceName,new Date().toISOString(),n.mapSettings??n.experimentalMap)
   : makeNote(n.md,n.x+45,n.y+45,n.el.offsetWidth,true,null,n.font,n.size,n.mapColor,n.mapFont,n.mapWidth,n.mapHeight,n.highlights,n.sourceName,new Date().toISOString(),n.mapSettings??n.experimentalMap);
+ if(n.mapPaletteSeed)c.mapPaletteSeed=n.mapPaletteSeed;
  select(c);save()
 }
 function fit(widthOnly=false){
+ clearReadingScroll();
  const b=cardBounds();
  if(!b){moveTo(innerWidth/2,innerHeight/2,1);return}
  const w=Math.max(1,b.maxX-b.minX),h=Math.max(1,b.maxY-b.minY),p=24,view=focusViewport();
@@ -3555,12 +4043,16 @@ function fit(widthOnly=false){
 function showOverview(){
  rememberCardView(state.selected);
  state.overviewActive=true;state.spaceFocusStep=0;
+ clearReadingScroll();
  fit(false);save();
 }
-function layoutCards(){
+let layoutMoveTimer=0;
+function layoutCards(animate=false){
  if(!state.notes.length)return;
  const notes=state.notes;
  const minimumGap=24,extraGap=0;
+ const move=animate&&notes.length<=48&&!matchMedia('(prefers-reduced-motion: reduce)').matches;
+ if(move){clearTimeout(layoutMoveTimer);for(const n of notes)n.el.classList.add('layout-moving')}
 
  notes.forEach(n=>{
   const width=n.type==="map"?(n.mapWidth||n.width||n.el.offsetWidth):(n.width||n.el.offsetWidth);
@@ -3568,7 +4060,7 @@ function layoutCards(){
   if(n.type==="map"&&n.mapHeight&&n.el.style.height!==n.mapHeight+'px')n.el.style.height=n.mapHeight+'px';
  });
 
- const dimensions=new Map(notes.map(n=>[n,{w:n.el.offsetWidth,h:n.el.offsetHeight}]));
+ const dimensions=new Map(notes.map(n=>[n,{w:n.el.offsetWidth,h:cardNaturalHeight(n)}]));
  for(const [n,d] of dimensions){if(n.type==='map')n.mapWidth=d.w;else n.width=d.w}
  const count=notes.length,viewport=focusViewport();
  for(const [n,d] of dimensions){const p=readingSession.cards.has(n.id)?readingPadding(d.w,d.h,viewport):{x:0,y:0};d.beforeX=d.afterX=p.x;d.beforeY=d.afterY=p.y}
@@ -3620,6 +4112,7 @@ function layoutCards(){
   rowTop+=row.height+row.gap;
  }
  cacheReadingRows(best.rows,dimensions);
+ if(move)layoutMoveTimer=setTimeout(()=>{for(const n of notes)n.el.classList.remove('layout-moving')},320);
 }
 function arrange(record=true,reset=true){
  if(!state.notes.length)return;
@@ -3627,7 +4120,8 @@ function arrange(record=true,reset=true){
  if(state.spaceFocusStep)rememberCardView(state.selected);
  if(reset)resetReadingSession();
  state.overviewActive=true;state.spaceFocusStep=0;
- layoutCards();
+ clearReadingScroll();
+ layoutCards(true);
  requestAnimationFrame(()=>{
   // Arrange changes canvas card positions, not the map's internal viewport.
   // Re-fitting every Markmap here resets its zoom transform and can make the
@@ -3681,6 +4175,8 @@ function toggleToolbar(force){
   closeCardMenu();toggleBackgroundMenu(false);
   if(document.activeElement?.closest(".toolbar,.zoom,.card-index,.cardactions"))document.activeElement.blur();
  }
+ refreshActiveReadingScroll();
+ updateReadingProgress();
 }
 function toggleBackgroundMenu(force){
  const menu=$("#backgroundMenu");
@@ -3832,7 +4328,7 @@ document.addEventListener("paste",async e=>{
  const p=worldPoint(innerWidth/2,innerHeight/2);
  const n=makeNote(md,p.x-300,p.y-150,600,true);
  select(n);
- scheduleArrange();
+ focusSelected('readable');
 });
 
 function focusViewport(card){
@@ -3851,6 +4347,7 @@ async function focusSelected(mode="readable",options={}){
   if(n.type==="map")mode="fit";
   state.overviewActive=false;
   state.spaceFocusStep=mode==="fit"?1:2;
+  if(mode!=="readable"||n.type==="map")clearReadingScroll();
   const fitMap=n.type==="map"&&mode==="fit";
 
   if(n.type==="map"){
@@ -3878,7 +4375,7 @@ async function focusSelected(mode="readable",options={}){
     x:n.x,
     y:n.y,
     w:n.el.offsetWidth,
-    h:n.el.offsetHeight
+    h:cardNaturalHeight(n)
   };
   // n.x/n.y are the canonical canvas coordinates. Using the transformed
   // client rect made focus depend on the camera's current animation frame.
@@ -3921,6 +4418,8 @@ async function focusSelected(mode="readable",options={}){
     r.h*targetScale<=availableHeight?centerY-worldCenterY*targetScale:viewport.top-worldTop*targetScale,
     targetScale,true
   );
+  ensureReadingScroll(n,targetScale);
+  updateReadingProgress();
 }
 
 function focusForReading(){
@@ -4029,12 +4528,14 @@ function captureWidthReading(n){
  }
  const point=range?.getBoundingClientRect();
  return {n,body,range,fitted,point:point?{x:point.left,y:point.top}:null,scrollTop:body.scrollTop,scrollLeft:body.scrollLeft,
+  readingScroll:readingScrollCard===n.el,
   scale:state.scale,localX:(view.left+view.width/2-state.x)/state.scale-n.x,localY:(view.top+view.height/2-state.y)/state.scale-n.y};
 }
 function restoreWidthReading(reading){
  const {n,body,range,point}=reading;
  if(state.selected!==n||n.type!=='note')return;
  if(reading.fitted){focusSelected('fit',{preserveSize:true});return}
+ if(reading.readingScroll&&state.spaceFocusStep===2&&n.type!=='map')ensureReadingScroll(n,reading.scale);
  body.scrollTop=reading.scrollTop;body.scrollLeft=reading.scrollLeft;
  if(range?.startContainer.isConnected&&point){
   let rect=range.getBoundingClientRect();
@@ -4047,7 +4548,7 @@ function restoreWidthReading(reading){
   const view=focusViewport();
   setCameraImmediate(view.left+view.width/2-(n.x+reading.localX)*reading.scale,view.top+view.height/2-(n.y+reading.localY)*reading.scale,reading.scale);
  }
- rememberCardView(n);finishCameraMotion();
+ rememberCardView(n);finishCameraMotion();updateReadingProgress();
 }
 function resizeSelectedWidth(direction){
  const n=state.selected;if(!n)return;
@@ -4057,6 +4558,7 @@ function resizeSelectedWidth(direction){
  if(width===current)return;
  history();
  if(n.type==='note'&&widthShortcutReading?.n!==n){interruptCamera();widthShortcutReading=captureWidthReading(n)}
+ if(readingScrollCard===n.el)clearReadingScroll();
  n.el.style.width=width+"px";
  if(n.type==="map")n.mapWidth=width;
  else n.width=width;
@@ -4244,6 +4746,13 @@ window.addEventListener("keydown",e=>{
    if(mod||e.altKey||e.shiftKey||e.target.closest?.('#indexEntries,.custom-select-menu,.help'))return;
    e.preventDefault();
    const direction=e.key==="PageDown"?1:-1;
+   const readingScroll=readingScrollContext();
+   if(readingScroll){
+    const body=readingScroll.body;
+    body.scrollBy({top:direction*body.clientHeight*.9,behavior:'auto'});
+    updateReadingProgress();
+    return;
+   }
    const body=e.target.closest?.('.cardbody')||state.selected?.el.querySelector('.cardbody');
    if(body&&body.scrollHeight>body.clientHeight+1){
     body.scrollBy({top:direction*body.clientHeight*.9,behavior:'auto'});
@@ -4265,6 +4774,13 @@ window.addEventListener("keydown",e=>{
  if(e.key==="ArrowUp"||e.key==="ArrowDown"){
    e.preventDefault();
    const distance=innerHeight*.36;
+   const readingScroll=readingScrollContext();
+   if(readingScroll){
+    const body=readingScroll.body;
+    body.scrollTop+=e.key==="ArrowUp"?-distance:distance;
+    updateReadingProgress();
+    return;
+   }
    if(e.key==="ArrowUp")state.targetY+=distance;
    else state.targetY-=distance;
    state.targetY=limitFocusedCardVertical(state.targetY);
@@ -4354,27 +4870,17 @@ async function load(){
  try{
   const d=await recovery.load();
   if(d){
-   restoreIndexGroups(d.groups);
-   state.x=Number.isFinite(d.x)?d.x:innerWidth/2;
-   state.y=Number.isFinite(d.y)?d.y:innerHeight/2;
-   state.scale=clampScale(Number.isFinite(d.scale)?d.scale:1);
-   state.nextId=d.nextId??1;
-   state.layoutMode=d.layoutMode==='reading'?'reading':'compact';state.overviewActive=d.overviewActive===true;
-   (d.notes||[]).forEach(n=>{
-    if(typeof n.md!=="string")return;
-    n.type==="map"
-      ? makeMap(n.md,n.x||0,n.y||0,n.w||960,n.h||640,false,n.id,n.mapColor??"default",n.mapFont,n.size,n.highlights,n.sourceName,n.createdAt??null,n.mapSettings??n.experimentalMap)
-      : makeNote(n.md,n.x||0,n.y||0,n.w||600,false,n.id,typeof n.font==="string"?n.font:"mono",n.size,n.mapColor??"default",n.mapFont,n.mapWidth,n.mapHeight,n.highlights,n.sourceName,n.createdAt??null,n.mapSettings??n.experimentalMap);
-   })
-   restoreReadingSession(d.readingCards);
+   const allRecords=(d.notes||[]).filter(note=>typeof note.md==='string');
+   state.historyLock=true;applyStoredCanvasMetadata(d);hydrateRecoveryCards(allRecords);restoreReadingSession(d.readingCards);state.historyLock=false;
+   markCanvasSaved();
   }
- }catch{}
+ }catch(error){state.historyLock=false;console.error('Canvas recovery load failed:',error)}
  sync();apply();empty();world.style.willChange=overviewRendering?'transform':'';
 }
 let resizeFrame=0;
 window.addEventListener("resize",()=>{
  if(resizeFrame)return;
- resizeFrame=requestAnimationFrame(()=>{resizeFrame=0;apply()});
+ resizeFrame=requestAnimationFrame(()=>{resizeFrame=0;refreshActiveReadingScroll();apply();updateReadingProgress()});
 });
 window.addEventListener("pagehide",flushSave);
 document.addEventListener("visibilitychange",()=>{if(document.hidden)flushSave()});
