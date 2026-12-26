@@ -25,11 +25,7 @@ body.canvas-panning{user-select:none;-webkit-user-select:none}
  background-image:none;
 }
 #canvas[data-background="custom"]{background:var(--custom-background,#d9d6cf)}
-#canvas[data-background="stars"]{
- background-color:#090d15;
- background-image:url("./assets/backgrounds/night_sky_background.webp");
- background-position:center;background-repeat:no-repeat;background-size:cover;
-}
+
 #canvas[data-background="sun"]{background:#eee5dc url("./assets/backgrounds/sun.webp") center/cover no-repeat}
 body.dark #canvas[data-background="sun"]{background:#0c1423 url("./assets/backgrounds/moon.webp") center/cover no-repeat}
 .background-menu button[data-background-choice="sun"] .moon-preview{display:none}
@@ -78,8 +74,11 @@ body.canvas-panning #canvas::before,body.canvas-panning #canvas::after{animation
 }
 /* Reading focus scrolls inside the card while keeping its canvas geometry still. */
 .card:has(>.cardbody.reading-scroll){height:var(--reading-card-height)}
-.card>.cardbody.reading-scroll{max-height:var(--reading-body-max-height);overflow-x:hidden;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:none;-ms-overflow-style:none}
-.card>.cardbody.reading-scroll::-webkit-scrollbar{width:0;height:0;display:none}
+.card>.cardbody.reading-scroll{max-height:var(--reading-body-max-height);overflow:auto;overscroll-behavior:contain;scrollbar-gutter:stable;scrollbar-width:thin;scrollbar-color:color-mix(in srgb,var(--ink) 22%,transparent) transparent}
+.card>.cardbody.reading-scroll::-webkit-scrollbar{width:6px;height:6px}
+.card>.cardbody.reading-scroll::-webkit-scrollbar-track{background:transparent}
+.card>.cardbody.reading-scroll::-webkit-scrollbar-thumb{border-radius:99px;background:color-mix(in srgb,var(--ink) 22%,transparent);border:1px solid transparent;background-clip:padding-box}
+.card>.cardbody.reading-scroll::-webkit-scrollbar-thumb:hover{background:color-mix(in srgb,var(--ink) 36%,transparent);background-clip:padding-box}
 .map-card{
  width:960px;max-width:1600px;min-width:300px;height:640px;min-height:320px;
  background:var(--paper);overflow:hidden;
@@ -749,11 +748,7 @@ body.dark #canvas[data-background="light"]{
  background-color:#191b20;
  background-image:radial-gradient(ellipse at 50% 0%,#2b303c55,transparent 68%);
 }
-body.dark #canvas[data-background="stars"]{
- background-color:#090d15;
- background-image:url("./assets/backgrounds/night_sky_background.webp");
- background-position:center;background-repeat:no-repeat;background-size:cover;
-}
+body.dark 
 body.dark #canvas[data-background="ocean"]{
  background-color:#0b1722;
  background-image:linear-gradient(180deg,#07121d55,#07121d99),url("./assets/backgrounds/ocean.webp");
@@ -2009,3 +2004,326 @@ body.toolbar-hidden .map-card{--header-height:20px}
 .reading-preset[data-preset="editorial"] .preset-sample{gap:6px;padding:8px 8px}
 .reading-preset[data-preset="editorial"] .preset-sample b{font-weight:500;letter-spacing:.07em}
 body.dark .preset-sample{background:color-mix(in srgb,var(--paper) 85%,transparent)}
+
+/* Live sortable index feedback */
+#indexEntries .index-entry.index-dragging{
+ opacity:.9;z-index:4;
+ box-shadow:0 8px 22px var(--neu-shadow,#cfcdc6),inset 0 0 0 2px var(--group-color,var(--neu-accent,#747b83))!important
+}
+#indexEntries .index-group-header.index-group-drop{
+ box-shadow:0 0 0 2px var(--group-color,var(--neu-accent,#747b83)),inset 2px 2px 6px var(--neu-shadow,#cfcdc6)!important
+}
+
+/* Focused reading: slim inner scrollbars on the card body (no outer rail). */
+.card>.cardbody.reading-scroll{scrollbar-width:thin;scrollbar-color:color-mix(in srgb,var(--ink) 22%,transparent) transparent}
+.card>.cardbody.reading-scroll::-webkit-scrollbar{display:block;width:6px;height:6px}
+.card>.cardbody.reading-scroll::-webkit-scrollbar-track{background:transparent}
+.card>.cardbody.reading-scroll::-webkit-scrollbar-thumb{border-radius:99px;background:color-mix(in srgb,var(--ink) 22%,transparent);border:1px solid transparent;background-clip:padding-box}
+
+/* No visible scrollbars: focused cards scroll internally without any bar. */
+.card>.cardbody.reading-scroll{scrollbar-width:none;-ms-overflow-style:none;scrollbar-gutter:auto}
+.card>.cardbody.reading-scroll::-webkit-scrollbar{display:none;width:0;height:0}
+
+/* Thin inner scrollbar only while the card is in reading focus. */
+body.reading-focused .card.selected>.cardbody.reading-scroll{scrollbar-width:thin;scrollbar-color:color-mix(in srgb,var(--ink) 22%,transparent) transparent}
+body.reading-focused .card.selected>.cardbody.reading-scroll::-webkit-scrollbar{display:block;width:6px;height:6px}
+body.reading-focused .card.selected>.cardbody.reading-scroll::-webkit-scrollbar-track{background:transparent}
+body.reading-focused .card.selected>.cardbody.reading-scroll::-webkit-scrollbar-thumb{border-radius:99px;background:color-mix(in srgb,var(--ink) 22%,transparent);border:1px solid transparent;background-clip:padding-box}
+/* Zooming or panning shows only the card: no tray, index, hints or scrollbars. */
+body.canvas-moving .toolbar,body.canvas-moving .zoom,body.canvas-moving .card-index,
+body.canvas-moving .hint,body.canvas-moving .edge,body.canvas-moving .reading-progress{
+ opacity:0!important;visibility:hidden!important;pointer-events:none!important
+}
+body.canvas-moving .card>.cardbody.reading-scroll{scrollbar-width:none!important}
+body.canvas-moving .card>.cardbody.reading-scroll::-webkit-scrollbar{display:none!important}
+
+/* ============================================================
+   Paper feel — quiet flat surfaces, hairline edges, no chrome
+   shadows eating space, no visible scrollbars anywhere.
+   ============================================================ */
+:root{--paper-shadow:0 2px 10px #0000000a}
+body.dark{--paper-shadow:0 2px 12px #00000030}
+.card-index,.toolbar,.zoom,.edge,.hint,.global-settings,.index-group-menu,.index-selection-bar,.canvas-open-menu{
+ background:var(--paper)!important;
+ border:1px solid color-mix(in srgb,var(--ink) 8%,transparent)!important;
+ border-radius:10px!important;
+ box-shadow:var(--paper-shadow)!important
+}
+.card-index header button,.index-selection-bar button,.card-index nav .index-group-toggle,
+.card-index nav .index-expand,.card-index nav .index-reorder,.card-index nav .index-topic-expand,
+.index-group-options summary,.toolbar .tool,.zoom button,.toolbar .tool.active,.toolbar .tool.primary,
+.reading-preset,#indexGroup{
+ background:transparent!important;border:0!important;box-shadow:none!important;
+ border-radius:7px!important;color:var(--muted)!important
+}
+.card-index header button:hover,.index-selection-bar button:hover,.toolbar .tool:hover,.zoom button:hover,.reading-preset:hover{background:color-mix(in srgb,var(--ink) 5%,transparent)!important;color:var(--ink)!important}
+.card-index header button:active,.toolbar .tool:active,.zoom button:active{background:color-mix(in srgb,var(--ink) 9%,transparent)!important}
+.toolbar .tool.active,.toolbar .tool.primary{color:var(--ink)!important;background:color-mix(in srgb,var(--ink) 7%,transparent)!important}
+.canvas-search input,.index-selection-bar,.reading-preset,.index-group-header,.preset-sample{
+ background:color-mix(in srgb,var(--ink) 3%,var(--paper))!important;
+ border:1px solid color-mix(in srgb,var(--ink) 7%,transparent)!important;
+ box-shadow:none!important;border-radius:8px!important
+}
+.canvas-search input{background:transparent!important}
+#cardIndex[data-view="list"] .index-entry,body:not(.dark) #cardIndex[data-view="list"] .index-entry,
+#cardIndex[data-view="list"] .index-entry.group-picked,body:not(.dark) #cardIndex[data-view="list"] .index-entry.group-picked,
+#cardIndex[data-view="list"] .index-entry:has([aria-current="true"]){
+ background:transparent!important;border:0!important;box-shadow:none!important;margin:2px 0!important;border-radius:7px!important
+}
+#cardIndex[data-view="list"] .index-row:hover{background:color-mix(in srgb,var(--ink) 4%,transparent)!important}
+#cardIndex[data-view="list"] .index-row:has([aria-current="true"]){background:color-mix(in srgb,var(--ink) 7%,transparent)!important}
+#cardIndex[data-view="list"] .index-entry.group-picked>.index-row,
+body:not(.dark) #cardIndex[data-view="list"] .index-entry.group-picked>.index-row{
+ background:color-mix(in srgb,var(--group-color,var(--accent)) 10%,transparent)!important
+}
+#cardIndex[data-view="list"] .index-entry.index-dragging{box-shadow:0 0 0 1px var(--group-color,var(--accent))!important}
+.card-index[data-view="palette"] .index-entry,#cardIndex[data-view="palette"] .index-entry[data-group-id],
+.card-index[data-view="palette"] .index-entry:has([aria-current="true"]),#cardIndex[data-view="palette"] .index-entry.group-picked{
+ background:transparent!important;border:1px solid color-mix(in srgb,var(--ink) 9%,transparent)!important;box-shadow:none!important;border-radius:9px!important
+}
+.card-index[data-view="palette"] .index-entry:has([aria-current="true"]){background:color-mix(in srgb,var(--ink) 6%,transparent)!important}
+.card-index .index-group-header,body:not(.dark) #cardIndex .index-group-header{
+ background:transparent!important;box-shadow:none!important;border:0!important;border-bottom:1px solid color-mix(in srgb,var(--ink) 8%,transparent)!important;
+ border-radius:0!important;margin:10px 4px 4px!important;padding:5px 4px!important
+}
+.reading-presets{gap:7px;margin:2px 0 12px}
+.index-selection-bar{margin:0 12px 7px!important;padding:4px 6px!important}
+.canvas-search{margin:0 12px 7px!important}
+.card-index header{padding:10px 12px 6px}
+.index-resize::after{opacity:0}
+/* No visible scrollbars anywhere — focused internal scroll stays silent. */
+.card>.cardbody.reading-scroll,body.reading-focused .card.selected>.cardbody.reading-scroll{
+ scrollbar-width:none!important;-ms-overflow-style:none!important;scrollbar-gutter:auto!important
+}
+.card>.cardbody.reading-scroll::-webkit-scrollbar,body.reading-focused .card.selected>.cardbody.reading-scroll::-webkit-scrollbar{display:none!important;width:0!important;height:0!important}
+/* Tooltip: quiet paper note */
+.toolbar .tool[title]:hover::after{background:var(--paper);color:var(--ink);border:1px solid color-mix(in srgb,var(--ink) 9%,transparent);box-shadow:0 2px 8px #00000012;border-radius:7px}
+
+/* Custom paper-like internal scrollbar (built from scratch, focus-only). */
+.card-scrollbar,.card-scrollbar-h{display:none;position:absolute;z-index:11;opacity:0;touch-action:none;pointer-events:none;transition:opacity .14s ease}
+.card-scrollbar{top:calc(var(--header-height) + 2px);right:3px;bottom:3px;width:8px;cursor:ns-resize}
+.card-scrollbar-h{left:3px;right:14px;bottom:3px;height:8px;cursor:ew-resize}
+.card-scrollbar-thumb{position:absolute;border-radius:99px;background:color-mix(in srgb,var(--ink) 26%,transparent)}
+.card-scrollbar .card-scrollbar-thumb{left:2px;right:2px;min-height:24px}
+.card-scrollbar-h .card-scrollbar-thumb{top:2px;bottom:2px;min-width:24px}
+.card-scrollbar.active,.card-scrollbar-h.active{display:block;opacity:.55;pointer-events:auto}
+.card-scrollbar:hover,.card-scrollbar-h:hover,.card-scrollbar.dragging,.card-scrollbar-h.dragging{opacity:.9}
+.card-scrollbar:hover .card-scrollbar-thumb,.card-scrollbar.dragging .card-scrollbar-thumb{background:color-mix(in srgb,var(--ink) 42%,transparent)}
+.card-scrollbar-h:hover .card-scrollbar-thumb,.card-scrollbar-h.dragging .card-scrollbar-thumb{background:color-mix(in srgb,var(--ink) 42%,transparent)}
+body.canvas-moving .card-scrollbar,body.canvas-moving .card-scrollbar-h{display:none!important}
+
+/* Code blocks: one consistent spacing system (no conflicting overrides). */
+.cardbody pre.line-numbered{
+ position:relative;display:block;width:100%;max-width:100%;
+ margin:calc(var(--card-paragraph-gap,.6em) + .2em) 0;
+ padding:1.9em 1em .9em;
+ border:1px solid color-mix(in srgb,var(--ink) 12%,transparent);
+ border-radius:8px;
+ background:color-mix(in srgb,var(--paper) 97%,var(--ink) 3%);
+ color:var(--ink);
+ font-family:var(--code-font-family,ui-monospace,SFMono-Regular,Menlo,Consolas,monospace);
+ font-size:.9em;line-height:var(--card-code-line-height,1.5);letter-spacing:normal;font-weight:400;
+ overflow:hidden;white-space:normal;box-shadow:none!important;filter:none;text-shadow:none
+}
+body.dark .cardbody pre.line-numbered{
+ background:color-mix(in srgb,var(--paper) 96%,#000 4%);
+ border-color:color-mix(in srgb,var(--ink) 16%,transparent);color:var(--ink)
+}
+.cardbody pre.line-numbered code{
+ display:block;width:100%;min-width:0;padding:0;border:0;background:none;
+ white-space:normal;line-height:inherit;counter-reset:code-line
+}
+.cardbody pre.line-numbered .code-line{
+ display:block;position:relative;padding-left:3.6em;
+ min-height:calc(var(--card-code-line-height,1.5) * 1em);
+ line-height:var(--card-code-line-height,1.5);
+ white-space:pre-wrap;overflow-wrap:anywhere;counter-increment:code-line
+}
+.cardbody pre.line-numbered .code-line::before{
+ content:counter(code-line);position:absolute;left:0;top:0;width:2.7em;
+ line-height:inherit;color:color-mix(in srgb,var(--muted) 76%,transparent);
+ text-align:right;user-select:none;font-size:.86em
+}
+.cardbody pre.line-numbered .code-line::after{content:"\200b"}
+
+/* ============================================================
+   Neu-minimalism surfaces: index + global settings share one
+   quiet soft-UI language (paper cards stay paper).
+   ============================================================ */
+.card-index,.global-settings{
+ --neu-bg:#eceae4;--neu-shadow:#d2cfc7;--neu-light:#ffffff;--neu-ink:#2f3338;--neu-muted:#7c8288;--neu-accent:#747b83;
+ background:var(--neu-bg)!important;
+ border:1px solid color-mix(in srgb,var(--neu-light) 50%,transparent)!important;
+ border-radius:18px!important;
+ box-shadow:8px 8px 20px var(--neu-shadow),-8px -8px 20px var(--neu-light)!important
+}
+body.dark .card-index,body.dark .global-settings{
+ --neu-bg:#2a2e35;--neu-shadow:#1b1e24;--neu-light:#383d47;--neu-ink:#e6e9ef;--neu-muted:#9aa2ad;--neu-accent:#9aa4b2;
+ border-color:color-mix(in srgb,var(--neu-light) 35%,transparent)!important
+}
+.card-index header button,.index-selection-bar button,.global-settings header button,
+.global-settings .settings-section button,.global-settings>button,.index-group-options summary{
+ background:var(--neu-bg)!important;border:1px solid color-mix(in srgb,var(--neu-light) 45%,transparent)!important;
+ box-shadow:3px 3px 7px var(--neu-shadow),-3px -3px 7px var(--neu-light)!important;
+ border-radius:9px!important;color:var(--neu-muted)!important
+}
+.card-index header button:hover,.index-selection-bar button:hover,.global-settings header button:hover,
+.global-settings .settings-section button:hover{color:var(--neu-ink)!important}
+.card-index header button:active,.global-settings header button:active,.global-settings .settings-section button:active{
+ box-shadow:inset 3px 3px 6px var(--neu-shadow),inset -3px -3px 6px var(--neu-light)!important
+}
+.global-settings>header{background:var(--neu-bg)!important;box-shadow:none!important;border-bottom:1px solid color-mix(in srgb,var(--ink) 8%,transparent)!important;border-radius:18px 18px 0 0!important}
+.global-settings select,.canvas-search input,.global-settings input[type="color"]{
+ background:var(--neu-bg)!important;border:1px solid color-mix(in srgb,var(--neu-light) 40%,transparent)!important;
+ box-shadow:inset 3px 3px 7px var(--neu-shadow),inset -3px -3px 7px var(--neu-light)!important;
+ border-radius:9px!important;color:var(--neu-ink)!important
+}
+.global-settings input[type="range"]{accent-color:var(--neu-accent)!important}
+#cardIndex[data-view="list"] .index-entry,#cardIndex[data-view="list"] .index-entry:has([aria-current="true"]),
+.card-index[data-view="palette"] .index-entry{
+ background:var(--neu-bg)!important;border:1px solid color-mix(in srgb,var(--neu-light) 30%,transparent)!important;
+ box-shadow:3px 3px 7px var(--neu-shadow),-3px -3px 7px var(--neu-light)!important;
+ border-radius:10px!important;margin:4px 0!important
+}
+#cardIndex[data-view="list"] .index-entry:has([aria-current="true"]),#cardIndex[data-view="palette"] .index-entry:has([aria-current="true"]){
+ box-shadow:inset 3px 3px 6px var(--neu-shadow),inset -3px -3px 6px var(--neu-light)!important
+}
+#cardIndex[data-view="list"] .index-row:has([aria-current="true"]){background:transparent!important}
+.index-group-header{
+ background:var(--neu-bg)!important;box-shadow:inset 2px 2px 5px var(--neu-shadow),inset -2px -2px 5px var(--neu-light)!important;
+ border:0!important;border-radius:10px!important
+}
+/* Beautiful font+spacing preset cards */
+.reading-presets{grid-template-columns:repeat(2,minmax(0,1fr));gap:9px;margin:2px 0 14px}
+.reading-preset{
+ display:flex;flex-direction:column;gap:7px;padding:9px 10px 8px;text-align:left;
+ background:var(--neu-bg)!important;border:1px solid color-mix(in srgb,var(--neu-light) 45%,transparent)!important;
+ border-radius:12px;box-shadow:4px 4px 9px var(--neu-shadow),-4px -4px 9px var(--neu-light)!important;
+ color:var(--neu-ink)!important;cursor:pointer;transition:box-shadow .15s ease,transform .12s ease
+}
+.reading-preset:hover{color:var(--neu-ink)!important}
+.reading-preset:active{transform:scale(.98)}
+.reading-preset[aria-pressed="true"]{
+ box-shadow:inset 3px 3px 7px var(--neu-shadow),inset -3px -3px 7px var(--neu-light)!important;
+ border-color:color-mix(in srgb,var(--neu-accent) 32%,transparent)!important
+}
+.preset-sample{
+ display:flex;flex-direction:column;gap:4px;padding:8px 9px;border-radius:8px;
+ background:color-mix(in srgb,var(--paper) 94%,transparent);color:var(--ink);
+ font-family:var(--preset-font,var(--ui-font));
+ box-shadow:inset 2px 2px 5px #0000000a
+}
+.preset-sample b{font:500 15px/1.2 var(--preset-font,var(--ui-font));letter-spacing:.01em}
+.preset-sample i{display:block;height:2px;border-radius:2px;background:color-mix(in srgb,var(--ink) 22%,transparent)}
+.preset-name{font:600 11px var(--ui-font);color:var(--neu-muted)!important}
+.reading-preset[aria-pressed="true"] .preset-name{color:var(--neu-ink)!important}
+.reading-preset[data-preset="balanced"] .preset-sample{gap:4px}
+.reading-preset[data-preset="airy"] .preset-sample{gap:8px;padding:9px 9px}
+.reading-preset[data-preset="airy"] .preset-sample b{font-weight:300;letter-spacing:.04em}
+.reading-preset[data-preset="editorial"] .preset-sample{gap:6px}
+.reading-preset[data-preset="editorial"] .preset-sample b{font-weight:600;letter-spacing:.03em}
+.reading-preset[data-preset="compact"] .preset-sample{gap:2px;padding:5px 9px}
+.reading-preset[data-preset="compact"] .preset-sample b{font-weight:700;font-size:13px;letter-spacing:-.02em}
+.reading-preset[data-preset="poetic"] .preset-sample{gap:10px;padding:10px 9px}
+.reading-preset[data-preset="poetic"] .preset-sample b{font-weight:300;font-style:italic;letter-spacing:.05em}
+.reading-preset[data-preset="studio"] .preset-sample{gap:5px}
+.reading-preset[data-preset="studio"] .preset-sample b{font-weight:600;letter-spacing:-.02em}
+
+/* Buttons tray shares the same neu-minimalism theme as index & settings. */
+.toolbar,.zoom,.edge,.hint{
+ --neu-bg:#eceae4;--neu-shadow:#d2cfc7;--neu-light:#ffffff;--neu-ink:#2f3338;--neu-muted:#7c8288;--neu-accent:#747b83;
+ background:var(--neu-bg)!important;
+ border:1px solid color-mix(in srgb,var(--neu-light) 50%,transparent)!important;
+ border-radius:16px!important;
+ box-shadow:7px 7px 18px var(--neu-shadow),-7px -7px 18px var(--neu-light)!important
+}
+body.dark .toolbar,body.dark .zoom,body.dark .edge,body.dark .hint{
+ --neu-bg:#2a2e35;--neu-shadow:#1b1e24;--neu-light:#383d47;--neu-ink:#e6e9ef;--neu-muted:#9aa2ad;--neu-accent:#9aa4b2;
+ border-color:color-mix(in srgb,var(--neu-light) 35%,transparent)!important
+}
+.toolbar .tool,.zoom button{
+ background:var(--neu-bg)!important;border:1px solid color-mix(in srgb,var(--neu-light) 45%,transparent)!important;
+ box-shadow:3px 3px 7px var(--neu-shadow),-3px -3px 7px var(--neu-light)!important;
+ border-radius:10px!important;color:var(--neu-muted)!important
+}
+.toolbar .tool:hover,.zoom button:hover{color:var(--neu-ink)!important}
+.toolbar .tool.active,.toolbar .tool.primary{
+ background:var(--neu-bg)!important;color:var(--neu-ink)!important;
+ box-shadow:inset 3px 3px 7px var(--neu-shadow),inset -3px -3px 7px var(--neu-light)!important;
+ border-color:color-mix(in srgb,var(--neu-accent) 28%,transparent)!important
+}
+.toolbar .tool:active,.zoom button:active{
+ box-shadow:inset 3px 3px 6px var(--neu-shadow),inset -3px -3px 6px var(--neu-light)!important;transform:scale(.96)
+}
+.toolbar .divider{width:20px;height:3px;border-radius:99px;background:var(--neu-shadow);box-shadow:1px 1px 2px var(--neu-light);border:0}
+.zlabel{color:var(--neu-ink)!important}
+.toolbar .tool[title]:hover::after{
+ background:var(--neu-bg);color:var(--neu-ink);border:1px solid color-mix(in srgb,var(--neu-light) 45%,transparent);
+ box-shadow:5px 5px 12px var(--neu-shadow),-5px -5px 12px var(--neu-light);border-radius:9px
+}
+
+/* Crisper neu-minimalism: tighter shadows, clearer hairline edges. */
+.card-index,.global-settings,.toolbar,.zoom,.edge,.hint{
+ box-shadow:5px 5px 11px var(--neu-shadow,#d2cfc7),-5px -5px 11px var(--neu-light,#fff)!important;
+ border-color:color-mix(in srgb,var(--ink) 7%,transparent)!important
+}
+.card-index header button,.index-selection-bar button,.global-settings header button,
+.global-settings .settings-section button,.toolbar .tool,.zoom button,.reading-preset,
+#cardIndex[data-view="list"] .index-entry,.card-index[data-view="palette"] .index-entry{
+ box-shadow:2px 2px 5px var(--neu-shadow,#d2cfc7),-2px -2px 5px var(--neu-light,#fff)!important
+}
+.card-index header button:active,.global-settings header button:active,.global-settings .settings-section button:active,
+.toolbar .tool.active,.toolbar .tool.primary,.toolbar .tool:active,.zoom button:active,
+.reading-preset[aria-pressed="true"],#cardIndex[data-view="list"] .index-entry:has([aria-current="true"]),
+#cardIndex[data-view="palette"] .index-entry:has([aria-current="true"]){
+ box-shadow:inset 2px 2px 5px var(--neu-shadow,#d2cfc7),inset -2px -2px 5px var(--neu-light,#fff)!important
+}
+.canvas-search input,.global-settings select,.global-settings input[type="color"],.index-group-header{
+ box-shadow:inset 2px 2px 5px var(--neu-shadow,#d2cfc7),inset -2px -2px 5px var(--neu-light,#fff)!important
+}
+.toolbar .tool[title]:hover::after{
+ box-shadow:3px 3px 8px var(--neu-shadow,#d2cfc7),-3px -3px 8px var(--neu-light,#fff)
+}
+
+/* Navigation presets — same neu-minimalism language */
+.nav-presets{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:2px 0 14px}
+.nav-preset{
+ padding:8px 6px;font:600 11px var(--ui-font);color:var(--neu-muted,#7c8288);
+ background:var(--neu-bg,#eceae4);border:1px solid color-mix(in srgb,var(--neu-light,#fff) 45%,transparent);
+ border-radius:10px;box-shadow:2px 2px 5px var(--neu-shadow,#d2cfc7),-2px -2px 5px var(--neu-light,#fff);
+ cursor:pointer;transition:box-shadow .15s ease,color .15s ease,transform .12s ease
+}
+.nav-preset:hover{color:var(--neu-ink,#2f3338)}
+.nav-preset:active{transform:scale(.97)}
+.nav-preset[aria-pressed="true"]{
+ color:var(--neu-ink,#2f3338);
+ box-shadow:inset 2px 2px 5px var(--neu-shadow,#d2cfc7),inset -2px -2px 5px var(--neu-light,#fff);
+ border-color:color-mix(in srgb,var(--neu-accent,#747b83) 30%,transparent)
+}
+/* Focused internal scrollbar: clearly visible, paper-quiet */
+.card-scrollbar.active,.card-scrollbar-h.active{opacity:.85}
+.card-scrollbar{background:color-mix(in srgb,var(--ink) 5%,transparent);border-radius:99px}
+.card-scrollbar-h{background:color-mix(in srgb,var(--ink) 5%,transparent);border-radius:99px}
+.card-scrollbar-thumb{background:color-mix(in srgb,var(--ink) 44%,transparent)}
+.card-scrollbar:hover .card-scrollbar-thumb,.card-scrollbar.dragging .card-scrollbar-thumb,
+.card-scrollbar-h:hover .card-scrollbar-thumb,.card-scrollbar-h.dragging .card-scrollbar-thumb{background:color-mix(in srgb,var(--ink) 62%,transparent)}
+
+/* Card actions island stays at tray/index UI size regardless of card zoom. */
+.card .cardactions,.card.selected .cardactions,.card.selected.has-title .cardactions,
+.card:not(.has-title) .cardactions,.card.selected:not(.has-title) .cardactions,.card.map-card .cardactions{
+ left:8px;right:auto;top:6px;width:max-content;max-width:calc(100% - 16px);
+ min-height:30px;height:auto;padding:4px 6px;gap:3px;flex-wrap:wrap;
+ transform-origin:top left;transform:scale(var(--ui-inverse-scale,1));
+ background:var(--neu-bg,#eceae4)!important;
+ border:1px solid color-mix(in srgb,var(--ink) 8%,transparent)!important;
+ border-radius:10px!important;
+ box-shadow:3px 3px 8px var(--neu-shadow,#d2cfc7),-3px -3px 8px var(--neu-light,#fff)!important
+}
+.card .cardactions>button,.card .cardactions .custom-select-trigger{height:26px!important;flex:0 0 26px;width:26px}
+.card .cardactions>.custom-select{height:26px;width:64px}
+.card .cardactions .custom-select[data-control="font"],.card .cardactions .custom-select[data-control="map-font"]{width:96px}
+.card .cardactions .custom-select[data-control="theme"]{width:64px}
+.card .cardactions .custom-select[data-control="size"]{width:48px}
+.card .cardactions .icon{width:15px;height:15px}
+.card .map-branch-controls{height:26px}
+.card .map-branch-controls button{height:26px;flex:0 0 22px;width:22px}

@@ -54,7 +54,6 @@
    <button type="button" data-background-choice="custom" role="menuitem"><svg viewBox="0 0 32 22" aria-hidden="true"><rect id="customBackgroundSwatch" width="32" height="22" fill="#d9d6cf"/></svg><span>Custom color…</span></button>
    <button type="button" data-background-choice="sun" role="menuitem"><svg viewBox="0 0 32 22" aria-hidden="true"><image class="sun-preview" href="./assets/backgrounds/sun.webp" width="32" height="22" preserveAspectRatio="xMidYMid slice"/><image class="moon-preview" href="./assets/backgrounds/moon.webp" width="32" height="22" preserveAspectRatio="xMidYMid slice"/></svg><span>Sun</span></button>
    <button type="button" data-background-choice="ocean" role="menuitem"><svg viewBox="0 0 32 22" aria-hidden="true"><image href="./assets/backgrounds/ocean.webp" width="32" height="22" preserveAspectRatio="xMidYMid slice"/></svg><span>Ocean</span></button>
-   <button type="button" data-background-choice="stars" role="menuitem"><svg viewBox="0 0 32 22" aria-hidden="true"><image href="./assets/backgrounds/night_sky_background.webp" width="32" height="22" preserveAspectRatio="xMidYMid slice"/></svg><span>Stars</span></button>
    <button type="button" data-background-choice="village" role="menuitem"><svg viewBox="0 0 32 22" aria-hidden="true"><image href="./assets/backgrounds/village.webp" width="32" height="22" preserveAspectRatio="xMidYMid slice"/></svg><span>Village</span></button>
    <button type="button" id="pauseVillageBackground" role="menuitem" aria-pressed="false" aria-keyshortcuts="P" hidden><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5v14M15 5v14"/></svg><span>Pause Village</span></button>
   </div>
@@ -96,14 +95,12 @@
   <div class="settings-content">
  <label class="default-font-label" for="defaultCardFont">Default font<select id="defaultCardFont"></select></label>
  <label for="defaultCardTheme">Default theme<select id="defaultCardTheme"><option value="random">Random preset</option><option value="default">White / Dark</option><option value="purple">Amethyst</option><option value="warm">Terracotta</option><option value="ocean">Ocean</option><option value="forest">Forest</option><option value="sunset">Sunset</option><option value="slate">Slate</option><option value="custom">Custom color</option></select></label>
- <label for="defaultCardThemeColor" class="default-theme-color" hidden>Custom color<input id="defaultCardThemeColor" type="color" value="#747b83" title="Default custom color for new cards"></label>
- <p class="settings-note">Applies to new cards and Markdown imports. Existing cards keep their font and theme.</p>
+ <label for="defaultCardThemeColor" class="default-theme-color" hidden>Custom color<input id="defaultCardThemeColor" type="color" value="#747b83"></label>
   </div>
  </details>
  <details class="settings-section" id="markmapDefaults">
   <summary>Markmap editable defaults</summary>
   <div class="settings-content">
-   <p class="settings-note">Defaults for new Markmaps. Existing maps keep their current appearance.</p>
    <label for="defaultMapLayout">Default layout<select id="defaultMapLayout"><option value="tree">Tree</option><option value="two-sided">Two-sided</option><option value="org-chart">Org chart</option></select></label>
    <label for="defaultMapNodeTheme">Default node theme<select id="defaultMapNodeTheme"><option value="classic">Classic</option><option value="cards">Cards</option><option value="minimal">Minimal</option></select></label>
    <label for="mapBranchEffect">Branch effect<select id="mapBranchEffect"><option value="markmap">Markmap default</option><option value="balanced">Balanced colors</option><option value="soft">Soft colors</option><option value="vivid">Vivid colors</option><option value="mono">Single hue</option></select></label>
@@ -114,39 +111,45 @@
  <details class="settings-section" id="readingSettings">
   <summary>Reading appearance</summary>
   <div class="settings-content">
-  <div class="reading-presets" id="readingPresets" role="group" aria-label="Typography spacing presets">
-   <button type="button" class="reading-preset" data-preset="balanced" aria-pressed="true" title="Balanced spacing"><span class="preset-sample"><b>Aa</b><i></i><i></i></span><span class="preset-name">Balanced</span></button>
-   <button type="button" class="reading-preset" data-preset="airy" aria-pressed="false" title="Airy editorial spacing"><span class="preset-sample"><b>Aa</b><i></i><i></i></span><span class="preset-name">Airy</span></button>
-   <button type="button" class="reading-preset" data-preset="compact" aria-pressed="false" title="Compact dense notes"><span class="preset-sample"><b>Aa</b><i></i><i></i></span><span class="preset-name">Compact</span></button>
-   <button type="button" class="reading-preset" data-preset="editorial" aria-pressed="false" title="Book-like editorial spacing"><span class="preset-sample"><b>Aa</b><i></i><i></i></span><span class="preset-name">Editorial</span></button>
+  <div class="reading-presets" id="readingPresets" role="group" aria-label="Typography and font presets">
+   <button type="button" class="reading-preset" data-preset="balanced" aria-pressed="true"><span class="preset-sample"><b>Aa</b><i></i><i></i></span><span class="preset-name">Balanced</span></button>
+   <button type="button" class="reading-preset" data-preset="airy" aria-pressed="false"><span class="preset-sample"><b>Aa</b><i></i><i></i></span><span class="preset-name">Airy</span></button>
+   <button type="button" class="reading-preset" data-preset="editorial" aria-pressed="false"><span class="preset-sample"><b>Aa</b><i></i><i></i></span><span class="preset-name">Editorial</span></button>
+   <button type="button" class="reading-preset" data-preset="compact" aria-pressed="false"><span class="preset-sample"><b>Aa</b><i></i><i></i></span><span class="preset-name">Compact</span></button>
+   <button type="button" class="reading-preset" data-preset="poetic" aria-pressed="false"><span class="preset-sample"><b>Aa</b><i></i><i></i></span><span class="preset-name">Poetic</span></button>
+   <button type="button" class="reading-preset" data-preset="studio" aria-pressed="false"><span class="preset-sample"><b>Aa</b><i></i><i></i></span><span class="preset-name">Studio</span></button>
   </div>
-  <label>Text weight<select id="readingFontWeight" data-reading="fontWeight" title="Default text thickness for Markdown cards"><option value="300">Light</option><option value="400">Regular</option><option value="500">Medium</option><option value="600">Semibold</option></select></label>
-  <label>Heading weight<select id="readingHeadingWeight" data-reading="headingWeight" title="Heading thickness"><option value="500">Medium</option><option value="600">Semibold</option><option value="700">Bold</option></select></label>
-  <label>Letter spacing <output data-reading-value="letterSpacing"></output><input id="readingLetterSpacing" data-reading="letterSpacing" type="range" min="-0.03" max="0.08" step="0.005" title="Space between characters in Markdown text"></label>
-  <label>Line spacing <output data-reading-value="lineHeight"></output><input id="readingLineHeight" data-reading="lineHeight" type="range" min="1.25" max="1.9" step="0.05" title="Distance between lines of text"></label>
-  <label>Paragraph gap <output data-reading-value="paragraphGap"></output><input id="readingParagraphGap" data-reading="paragraphGap" type="range" min="0.25" max="1.2" step="0.05" title="Space between paragraphs"></label>
-  <label>Space before headings <output data-reading-value="sectionGap"></output><input id="readingSectionGap" data-reading="sectionGap" type="range" min="0.5" max="1.5" step="0.05" title="Space before a new section heading"></label>
-  <button type="button" id="resetReadingStyle" title="Restore default text, code and map appearance">Reset appearance</button>
+  <label>Text weight<select id="readingFontWeight" data-reading="fontWeight"><option value="300">Light</option><option value="400">Regular</option><option value="500">Medium</option><option value="600">Semibold</option></select></label>
+  <label>Heading weight<select id="readingHeadingWeight" data-reading="headingWeight"><option value="500">Medium</option><option value="600">Semibold</option><option value="700">Bold</option></select></label>
+  <label>Letter spacing <output data-reading-value="letterSpacing"></output><input id="readingLetterSpacing" data-reading="letterSpacing" type="range" min="-0.03" max="0.08" step="0.005"></label>
+  <label>Line spacing <output data-reading-value="lineHeight"></output><input id="readingLineHeight" data-reading="lineHeight" type="range" min="1.25" max="1.9" step="0.05"></label>
+  <label>Paragraph gap <output data-reading-value="paragraphGap"></output><input id="readingParagraphGap" data-reading="paragraphGap" type="range" min="0.25" max="1.2" step="0.05"></label>
+  <label>Space before headings <output data-reading-value="sectionGap"></output><input id="readingSectionGap" data-reading="sectionGap" type="range" min="0.5" max="1.5" step="0.05"></label>
+  <button type="button" id="resetReadingStyle">Reset appearance</button>
   </div>
  </details>
  <details class="settings-section" id="codeSettings">
   <summary>Code blocks</summary>
   <div class="settings-content">
-  <p class="settings-note">Applies to code blocks in existing and new cards.</p>
-  <label for="codeBlockFont">Code block font<select id="codeBlockFont" title="Font for code blocks in all cards"></select></label>
-  <label>Code line spacing <output data-reading-value="codeLineHeight"></output><input id="readingCodeLineHeight" data-reading="codeLineHeight" type="range" min="1.25" max="1.9" step="0.05" title="Line spacing inside code blocks"></label>
+  <label for="codeBlockFont">Code block font<select id="codeBlockFont"></select></label>
+  <label>Code line spacing <output data-reading-value="codeLineHeight"></output><input id="readingCodeLineHeight" data-reading="codeLineHeight" type="range" min="1.25" max="1.9" step="0.05"></label>
   </div>
  </details>
  <details class="settings-section" id="navigationSettings">
   <summary>Navigation</summary>
   <div class="settings-content">
+   <div class="nav-presets" id="navPresets" role="group" aria-label="Navigation presets">
+    <button type="button" class="nav-preset" data-nav-preset="gentle" aria-pressed="false">Gentle</button>
+    <button type="button" class="nav-preset" data-nav-preset="balanced" aria-pressed="true">Balanced</button>
+    <button type="button" class="nav-preset" data-nav-preset="brisk" aria-pressed="false">Brisk</button>
+   </div>
    <label>Wheel zoom sensitivity <output id="nav-wheel-value"></output><input id="nav-wheel" type="range" min="0.5" max="1.5" step="0.05"></label>
    <label>Scroll sensitivity <output id="nav-scroll-value"></output><input id="nav-scroll" type="range" min="0.5" max="1.5" step="0.05"></label>
    <label>Drag sensitivity <output id="nav-drag-value"></output><input id="nav-drag" type="range" min="0.5" max="1.5" step="0.05"></label>
    <label>Pinch sensitivity <output id="nav-pinch-value"></output><input id="nav-pinch" type="range" min="0.25" max="3" step="0.05"></label>
    <label>Button zoom step <output id="nav-step-value"></output><input id="nav-step" type="range" min="1.05" max="1.35" step="0.05"></label>
    <button id="actualSize">100%</button><button id="fitView">Fit all</button>
-   <button id="pauseBackground" type="button" aria-pressed="false" aria-keyshortcuts="P" title="Pause or resume background (P)">Pause background</button>
+   <button id="pauseBackground" type="button" aria-pressed="false" aria-keyshortcuts="P">Pause background</button>
   </div>
  </details>
 </section>

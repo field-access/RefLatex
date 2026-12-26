@@ -141,7 +141,7 @@ function syncReadingScroll(scaleOverride){
  const scale=Math.max(MIN_SCALE,Number.isFinite(scaleOverride)?scaleOverride:(state.raf?state.targetScale:state.scale));
  const borders=Math.max(0,el.offsetHeight-el.clientHeight);
  const barHeight=bar?.offsetHeight||0;
- const viewHeight=Math.max(1,innerHeight-48);
+ const viewHeight=Math.max(1,innerHeight-16);
  const maxHeight=Math.max(1,viewHeight/scale-barHeight-borders);
  const needsScroll=body.scrollHeight>maxHeight+0.5;
  if(needsScroll){
@@ -186,9 +186,11 @@ function refreshActiveReadingScroll(){
  if(!readingScrollCard)return null;
  return refreshReadingScroll(state.selected);
 }
-function releaseReadingScrollForZoom(){
- if(readingScrollCard)clearReadingScroll();
- if(state.spaceFocusStep===2){state.spaceFocusStep=1;updateReadingProgress()}
+function releaseReadingScrollForZoom(scaleOverride){
+ // Keep internal reading scroll active at the new zoom so wheel scrolling stops
+ // gracefully at the card end instead of panning the canvas into blank space.
+ if(readingScrollCard)syncReadingScroll(scaleOverride);
+ updateReadingProgress();
 }
 function setReadingProgress(fraction){
  const n=state.selected;if(!n)return;
@@ -205,17 +207,48 @@ function setReadingProgress(fraction){
  queueCamera(state.x,y,scale);
 }
 function focusedCardVerticalBounds(n=state.selected,scale=state.targetScale){
- if(!n||n.type==='map'||state.overviewActive||state.spaceFocusStep!==2||state.hand)return null;
- const top=24-n.y*scale,bottom=innerHeight-24-(n.y+cardNaturalHeight(n))*scale;
+ if(!n||n.type==='map'||state.overviewActive||state.spaceFocusStep!==2||state.hand||!readingScrollCard)return null;
+ const top=8-n.y*scale,bottom=innerHeight-8-(n.y+cardNaturalHeight(n))*scale;
  return [Math.min(top,bottom),Math.max(top,bottom)];
 }
 function limitFocusedCardVertical(y){
  const bounds=focusedCardVerticalBounds();
  return bounds?Math.max(bounds[0],Math.min(bounds[1],y)):y;
 }
-function updateReadingProgress(){
+let chromeHideTimer=0;
+function showOnlyCardTemporarily(){
+ document.body.classList.add('canvas-moving');
+ clearTimeout(chromeHideTimer);
+ chromeHideTimer=setTimeout(()=>document.body.classList.remove('canvas-moving'),380);
+}
+function syncCardScrollbar(n=state.selected){
+ const el=n?.el,body=el?.querySelector('.cardbody'),v=el?.querySelector('.card-scrollbar'),h=el?.querySelector('.card-scrollbar-h');
+ if(!body||!v||!h)return;
+ const active=readingScrollCard===el&&!state.hand&&!state.overviewActive;
+ const vThumb=v.querySelector('.card-scrollbar-thumb'),hThumb=h.querySelector('.card-scrollbar-thumb');
+ const vr=body.scrollHeight-body.clientHeight,hr=body.scrollWidth-body.clientWidth;
+ const vt=Math.max(0,v.clientHeight-4),ht=Math.max(0,h.clientWidth-4);
+ if(active&&vr>1){
+  const size=Math.max(24,vt*body.clientHeight/body.scrollHeight),pos=(body.scrollTop/vr)*(vt-size);
+  v.classList.add('active');vThumb.style.height=size+'px';vThumb.style.top=pos+'px';
+ }else v.classList.remove('active');
+ if(active&&hr>1){
+  const size=Math.max(24,ht*body.clientWidth/body.scrollWidth),pos=(body.scrollLeft/hr)*(ht-size);
+  h.classList.add('active');hThumb.style.width=size+'px';hThumb.style.left=pos+'px';
+ }else h.classList.remove('active');
+}
+// Zoom around the focus viewport center so a centered card stays centered.
+function focusZoomAnchor(){
  const n=state.selected;
- if(!n||n.type==='map'||state.overviewActive||state.spaceFocusStep!==2||state.hand){readingProgress.hidden=true;return}
+ if(!n||state.overviewActive)return null;
+ const view=focusViewport(n);
+ return {cx:view.left+view.width/2,cy:view.top+view.height/2};
+}
+function updateReadingProgress(){
+ syncCardScrollbar();
+ readingProgress.hidden=true;return;
+ const n=state.selected;
+ if(!n||n.type==='map'||state.overviewActive||state.spaceFocusStep!==2||state.hand||state.scale>0.6){readingProgress.hidden=true;return}
  const viewTop=24,viewHeight=Math.max(1,innerHeight-48),scale=state.scale;
  const scroll=readingScrollContext(n);
  if(scroll){
@@ -275,10 +308,41 @@ readingProgress.addEventListener('keydown',event=>{
 });
 world.addEventListener('scroll',event=>{
  const scroll=readingScrollContext();
- if(scroll&&event.target===scroll.body)updateReadingProgress();
+ if(scroll&&event.target===scroll.body){updateReadingProgress();syncCardScrollbar(scroll.n)}
+},true);
+world.addEventListener('pointerdown',e=>{
+ const bar=e.target.closest?.('.card-scrollbar,.card-scrollbar-h');if(!bar||e.button!==0)return;
+ const card=bar.closest('.card'),n=state.notes.find(item=>item.el===card);if(!n)return;
+ e.preventDefault();e.stopPropagation();
+ const body=card.querySelector('.cardbody'),vertical=bar.classList.contains('card-scrollbar');
+ const applyBar=client=>{
+  const rect=bar.getBoundingClientRect(),thumb=bar.querySelector('.card-scrollbar-thumb');
+  if(vertical){
+   const size=thumb.offsetHeight,range=Math.max(1,rect.height-4-size);
+   body.scrollTop=Math.max(0,Math.min(1,(client-rect.top-2-size/2)/range))*(body.scrollHeight-body.clientHeight);
+  }else{
+   const size=thumb.offsetWidth,range=Math.max(1,rect.width-4-size);
+   body.scrollLeft=Math.max(0,Math.min(1,(client-rect.left-2-size/2)/range))*(body.scrollWidth-body.clientWidth);
+  }
+  syncCardScrollbar(n);updateReadingProgress();
+ };
+ bar.classList.add('dragging');try{bar.setPointerCapture(e.pointerId)}catch{}
+ applyBar(vertical?e.clientY:e.clientX);
+ const move=ev=>{if(ev.pointerId!==e.pointerId)return;applyBar(vertical?ev.clientY:ev.clientX)};
+ const up=ev=>{if(ev.pointerId!==e.pointerId)return;bar.classList.remove('dragging');bar.removeEventListener('pointermove',move);bar.removeEventListener('pointerup',up);bar.removeEventListener('pointercancel',up)};
+ bar.addEventListener('pointermove',move);bar.addEventListener('pointerup',up);bar.addEventListener('pointercancel',up);
 },true);
 world.addEventListener('load',event=>{
- if(event.target?.tagName==='IMG'&&readingScrollCard?.contains(event.target))refreshReadingScroll();
+ if(event.target?.tagName==='IMG')refreshActiveReadingScroll();
+},true);
+world.addEventListener('error',event=>{
+ const image=event.target;
+ if(image?.tagName!=='IMG'||!image.closest('.cardbody')||image.dataset.imageFailed)return;
+ const src=image.getAttribute('src');if(!src)return;
+ image.dataset.imageFailed='1';
+ const link=document.createElement('a');link.href=src;link.textContent=src;link.target='_blank';link.rel='noopener noreferrer';
+ image.replaceWith(link);
+ if(readingScrollCard?.contains(link))refreshActiveReadingScroll();
 },true);
 function resetReadingSession(){readingSession.cards.clear();readingSession.rows=[];state.layoutMode='compact'}
 function restoreReadingSession(ids=[]){
@@ -944,14 +1008,17 @@ function queueReadingStyle(){
 }
 function saveReadingStyle(){try{localStorage.setItem('reflatex-reading',JSON.stringify(readingStyle))}catch{}}
 const READING_PRESETS={
- balanced:{fontWeight:400,headingWeight:700,letterSpacing:0,lineHeight:1.5,paragraphGap:.6,sectionGap:.95,codeLineHeight:1.5},
- airy:{fontWeight:300,headingWeight:600,letterSpacing:.015,lineHeight:1.75,paragraphGap:1,sectionGap:1.35,codeLineHeight:1.65},
- compact:{fontWeight:400,headingWeight:700,letterSpacing:-.01,lineHeight:1.35,paragraphGap:.35,sectionGap:.65,codeLineHeight:1.35},
- editorial:{fontWeight:500,headingWeight:700,letterSpacing:.025,lineHeight:1.6,paragraphGap:.8,sectionGap:1.2,codeLineHeight:1.55}
+ balanced:{font:'poppins',codeFont:'mono',fontWeight:400,headingWeight:700,letterSpacing:0,lineHeight:1.5,paragraphGap:.6,sectionGap:.95,codeLineHeight:1.5},
+ airy:{font:'nunito',codeFont:'mono-fira',fontWeight:300,headingWeight:600,letterSpacing:.015,lineHeight:1.75,paragraphGap:1,sectionGap:1.35,codeLineHeight:1.65},
+ editorial:{font:'lora',codeFont:'mono-code',fontWeight:500,headingWeight:700,letterSpacing:.025,lineHeight:1.6,paragraphGap:.8,sectionGap:1.2,codeLineHeight:1.55},
+ compact:{font:'dm-sans',codeFont:'mono',fontWeight:400,headingWeight:700,letterSpacing:-.01,lineHeight:1.35,paragraphGap:.35,sectionGap:.65,codeLineHeight:1.35},
+ poetic:{font:'alegreya',codeFont:'mono-fira',fontWeight:300,headingWeight:600,letterSpacing:.03,lineHeight:1.85,paragraphGap:1.1,sectionGap:1.45,codeLineHeight:1.7},
+ studio:{font:'mono-code',codeFont:'mono-code',fontWeight:400,headingWeight:700,letterSpacing:-.005,lineHeight:1.45,paragraphGap:.55,sectionGap:.9,codeLineHeight:1.45}
 };
 function activeReadingPreset(){
  for(const [name,preset] of Object.entries(READING_PRESETS)){
-  if(Object.entries(preset).every(([key,value])=>readingStyle[key]===normalizeReadingValue(key,value)))return name;
+  const styles=Object.entries(preset).filter(([key])=>READING_RULES[key]).every(([key,value])=>readingStyle[key]===normalizeReadingValue(key,value));
+  if(styles&&defaultFontPreference===preset.font&&codeFontPreference===preset.codeFont)return name;
  }
  return null;
 }
@@ -961,10 +1028,27 @@ function refreshReadingPresetUI(){
 }
 function applyReadingPreset(name){
  const preset=READING_PRESETS[name];if(!preset)return;
- for(const [key,value] of Object.entries(preset))readingStyle[key]=normalizeReadingValue(key,value);
- refreshReadingControls();refreshReadingPresetUI();queueReadingStyle();saveReadingStyle();
+ for(const [key,value] of Object.entries(preset))if(READING_RULES[key])readingStyle[key]=normalizeReadingValue(key,value);
+ if(preset.font){
+  defaultFontPreference=normalizeCardFont(preset.font);
+  defaultCardFont.value=defaultFontPreference;ensureFontLoaded(defaultFontPreference);
+  try{localStorage.setItem('reflatex-default-font',defaultFontPreference)}catch{}
+  for(const note of state.notes)if(note.type!=='map'){
+   note.font=defaultFontPreference;applyCardFont(note,defaultFontPreference);
+   const select=note.el?.querySelector('[data-font]');if(select)select.value=defaultFontPreference;
+  }
+ }
+ if(preset.codeFont){
+  codeFontPreference=normalizeCodeFont(preset.codeFont);codeBlockFont.value=codeFontPreference;applyCodeFont();
+  try{localStorage.setItem('reflatex-code-font',codeFontPreference)}catch{}
+ }
+ refreshReadingControls();refreshReadingPresetUI();queueReadingStyle();saveReadingStyle();save();
 }
-for(const button of document.querySelectorAll('#readingPresets [data-preset]'))button.addEventListener('click',()=>applyReadingPreset(button.dataset.preset));
+for(const button of document.querySelectorAll('#readingPresets [data-preset]')){
+ const preset=READING_PRESETS[button.dataset.preset];
+ if(preset)button.style.setProperty('--preset-font',mapFontStack(preset.font));
+ button.addEventListener('click',()=>applyReadingPreset(button.dataset.preset));
+}
 function refreshReadingControls(){
  for(const [key,{control,output}] of readingControls){
   control.value=readingStyle[key];
@@ -985,6 +1069,7 @@ for(const control of globalSettings.querySelectorAll('[data-reading]')){
 $('#resetReadingStyle').onclick=()=>{
  for(const [key,rule] of Object.entries(READING_RULES))readingStyle[key]=rule.value;
  codeFontPreference='mono';codeBlockFont.value=codeFontPreference;applyCodeFont();
+ defaultFontPreference='poppins';defaultCardFont.value=defaultFontPreference;ensureFontLoaded(defaultFontPreference);
  try{localStorage.removeItem('reflatex-code-font')}catch{}
  refreshReadingControls();queueReadingStyle();saveReadingStyle();
 };
@@ -1007,23 +1092,11 @@ document.addEventListener("pointerdown",e=>{
 editor.querySelectorAll(".map-options select").forEach(enhanceCustomSelect);
 
 function showControls(){
-  document.body.classList.remove("controls-hidden");
-  state.controlsVisible=true;
-  clearTimeout(state.hideTimer);
-  state.hideTimer=setTimeout(()=>{
-    if(!editor.classList.contains("open") && !context.classList.contains("open") && globalSettings.hidden){
-      document.body.classList.add("controls-hidden");
-      state.controlsVisible=false;
-    }
-  },3200);
+ document.body.classList.remove("controls-hidden");
+ state.controlsVisible=true;
+ clearTimeout(state.hideTimer);state.hideTimer=0;
 }
-let lastPointerWake=0;
-function wakeControls(){
- if(state.pan)return;
- const now=performance.now();
- if(state.controlsVisible&&now-lastPointerWake<500)return;
- lastPointerWake=now;showControls();
-}
+function wakeControls(){showControls()}
 document.querySelectorAll(".toolbar,.zoom,.editor,#globalSettings").forEach(panel=>{
  panel.addEventListener("pointerenter",showControls);
  panel.addEventListener("focusin",showControls);
@@ -1036,7 +1109,7 @@ function safeMarkdown(md){
  try{if(window.DOMPurify)out=DOMPurify.sanitize(out)}catch{}
  const content=document.createElement('template');content.innerHTML=out;
  content.content.querySelectorAll('a[href]').forEach(link=>{link.target='_blank';link.rel='noopener noreferrer'});
- content.content.querySelectorAll('img').forEach(image=>{image.referrerPolicy='no-referrer'});
+ content.content.querySelectorAll('img').forEach(image=>{image.referrerPolicy='no-referrer-when-downgrade'});
  return content.innerHTML;
 }
 world.addEventListener('click',e=>{
@@ -1046,9 +1119,13 @@ world.addEventListener('click',e=>{
 function publicImageUrl(value){
  try{
   const url=new URL(value);
-  const direct=/\.(?:avif|bmp|gif|jpe?g|png|svg|webp)$/i.test(url.pathname)||['images.unsplash.com','images.pexels.com'].includes(url.hostname);
-  return ["http:","https:"].includes(url.protocol)&&direct
-   ?url.href:"";
+  if(!["http:","https:"].includes(url.protocol))return "";
+  if(/\.(?:html?|php|aspx?|jsp)$/i.test(url.pathname)&&!/(?:image|photo|pic|thumb|img|media|file)/i.test(url.search))return "";
+  const imageExt=/\.(?:avif|bmp|gif|jpe?g|png|svg|webp|tiff?|ico)$/i;
+  const imageHosts=['images.unsplash.com','images.pexels.com','cdn.pixabay.com','i.imgur.com','i.redd.it','upload.wikimedia.org','raw.githubusercontent.com','media.githubusercontent.com','res.cloudinary.com','images.ctfassets.net','cdn.jsdelivr.net','drive.google.com','lh3.googleusercontent.com','firebasestorage.googleapis.com'];
+  const direct=imageExt.test(url.pathname)||imageExt.test(url.search)||imageHosts.some(host=>url.hostname===host||url.hostname.endsWith('.'+host))
+   ||/(?:^|\/)(?:image|images|photo|photos|img|pics|media|thumb|thumbnail|assets?)(?:\/|$)/i.test(url.pathname);
+  return direct?url.href:"";
  }catch{return ""}
 }
 function escapeHtml(s){
@@ -1251,10 +1328,10 @@ function renderMathBlockSource(code){
 // Split highlighted content into logical lines without losing nested token
 // styles. Each line owns its number, so wrapped lines keep the gutter aligned.
 function wrapCodeLines(code){
+ const source=code.textContent;
  const fragment=document.createDocumentFragment();
  let line,clones;
  const nextLine=()=>{
-  if(line)fragment.appendChild(document.createTextNode("\n"));
   line=document.createElement("span");line.className="code-line";
   fragment.appendChild(line);clones=new Map();
  };
@@ -1277,6 +1354,7 @@ function wrapCodeLines(code){
   }
  }
  for(const child of code.childNodes)visit(child,[]);
+ code.dataset.source=source;
  code.replaceChildren(fragment);
 }
 function makeCodeCopyButton(){
@@ -1285,7 +1363,7 @@ function makeCodeCopyButton(){
 }
 async function copyCodeBlock(button){
  const code=button.closest('pre')?.querySelector('code');if(!code)return;
- const source=code.textContent||'';
+ const source=code?.dataset.source??code?.textContent??'';
  try{
   try{if(!navigator.clipboard?.writeText)throw new Error('Clipboard API unavailable');await navigator.clipboard.writeText(source)}
   catch{
@@ -1436,6 +1514,10 @@ function render(md){
     return `${lead}${before}![Public image](<${url}>)${trailing||after}`;
   });
 
+  // Markdown image URLs with parentheses (common on Wikimedia) need angle brackets.
+  text=text.replace(/!\[([^\]]*)\]\(((?:[^()\s]|\([^()]*\))*)\)/g,(match,alt,url)=>
+   /[()]/.test(url)?`![${alt}](<${url}>)`:match);
+
   let out=safeMarkdown(text);
 
   // Restore fenced blocks. Math-like blocks become actual KaTeX display
@@ -1520,7 +1602,7 @@ function render(md){
   }
 
   box.querySelectorAll("img").forEach(image=>{
-    image.loading="lazy";
+    image.loading="eager";
     image.decoding="async";
     image.draggable=false;
     image.classList.add("card-image");
@@ -2080,6 +2162,8 @@ function apply(){
   state.targetX=state.x;state.targetY=state.y;state.targetScale=state.scale;
  }
  world.style.transform=`translate(${state.x}px,${state.y}px) scale(${state.scale})`;
+ const uiScale=String(Math.max(.35,Math.min(2.5,1/state.scale)));
+ if(document.documentElement.style.getPropertyValue('--ui-inverse-scale')!==uiScale)document.documentElement.style.setProperty('--ui-inverse-scale',uiScale);
  updateReadingProgress();
  const label=String(Math.round(state.scale*1000)/10);
  if(label!==lastZoomLabel){
@@ -2096,7 +2180,7 @@ function setCameraImmediate(x,y,s){
  const scaleChanged=s!==state.scale;
  state.x=x;state.y=y;state.scale=s;
  state.targetX=x;state.targetY=y;state.targetScale=s;
- if(scaleChanged)releaseReadingScrollForZoom();
+ if(scaleChanged)releaseReadingScrollForZoom(s);
  else if(readingScrollCard)syncReadingScroll(s);
  apply();
 }
@@ -2110,12 +2194,15 @@ function interruptCamera(){
  if(state.raf){cancelAnimationFrame(state.raf);state.raf=0}
  sync();
 }
-function zoomPrecise(f,cx=innerWidth/2,cy=innerHeight/2){
- interruptCamera();
+function zoomPrecise(f,cx,cy){
+ interruptCamera();showOnlyCardTemporarily();
  if(!Number.isFinite(f)||!Number.isFinite(state.scale)||state.scale<=0){
   setCameraImmediate(innerWidth/2,innerHeight/2,1);
   return;
  }
+ const focusAnchor=state.spaceFocusStep>=1?focusZoomAnchor():null;
+ if(focusAnchor){cx=focusAnchor.cx;cy=focusAnchor.cy}
+ else{if(cx===undefined)cx=innerWidth/2;if(cy===undefined)cy=innerHeight/2}
  // Anchor to the transform actually rendered beneath the pointer. Using a
  // pending animation target here makes zoom drift away from pen/tablet input.
  const currentScale=state.scale;
@@ -2128,7 +2215,15 @@ function zoomPrecise(f,cx=innerWidth/2,cy=innerHeight/2){
  state.x=state.targetX;
  state.y=state.targetY;
  state.scale=ns;
- if(ns!==currentScale)releaseReadingScrollForZoom();
+ if(ns!==currentScale){
+  releaseReadingScrollForZoom(ns);
+  // capped card height changes with scale; recenter vertically around the zoom anchor
+  const n=state.selected;
+  if(readingScrollCard===n?.el){
+   const delta=cy-(state.y+(n.y+n.el.offsetHeight/2)*ns);
+   state.y+=delta;state.targetY+=delta;
+  }
+ }
  markCameraMoving();
  apply();
 }
@@ -2219,9 +2314,22 @@ function queueCamera(x,y,scale,smooth=false){
  });
 }
 function queueWheelZoom(exponent,cx,cy,smooth){
+ showOnlyCardTemporarily();
+ const focusAnchor=state.spaceFocusStep>=1?focusZoomAnchor():null;
+ if(focusAnchor){cx=focusAnchor.cx;cy=focusAnchor.cy}
  const s=state.targetScale,scale=clampScale(s*2**exponent);
  const wx=(cx-state.targetX)/s,wy=(cy-state.targetY)/s;
- if(scale!==s)releaseReadingScrollForZoom();
+ if(scale!==s){
+  releaseReadingScrollForZoom(scale);
+  const n=state.selected;
+  if(readingScrollCard===n?.el){
+   const targetY=cy-wy*scale;
+   const delta=cy-(targetY+(n.y+n.el.offsetHeight/2)*scale);
+   smooth=false;
+   queueCamera(cx-wx*scale,targetY+delta,scale,false);
+   return;
+  }
+ }
  queueCamera(cx-wx*scale,cy-wy*scale,scale,smooth);
 }
 function canvasWheelExponent(e){
@@ -2241,7 +2349,7 @@ function moveTo(x,y,s=state.targetScale,readingFocus=false){
  }
  animate(readingFocus&&state.notes.length>=150?20:32)
 }
-function zoom(f,cx=innerWidth/2,cy=innerHeight/2){
+function zoom(f,cx,cy){
  zoomPrecise(f,cx,cy);
  clearTimeout(state.saveTimer);state.saveTimer=setTimeout(save,180);
 }
@@ -2502,15 +2610,15 @@ function syncIndexSelection(){
  for(const g of indexGroups)g.cards=g.cards.filter(id=>valid.has(id));
  indexGroups=indexGroups.filter(g=>g.cards.length);
 }
-// Canonical display order: groups in order, their cards in state.notes order, ungrouped last.
-// Also keeps every group's card list synced to that canonical order.
+// Canvas keeps natural creation order (state.notes); the index shows ungrouped
+// cards as a LIFO stack (newest first) above groups.
 function orderedIndexNotes(){
  syncIndexSelection();
  const membership=new Map();for(const group of indexGroups)for(const id of group.cards)membership.set(id,group);
  const buckets=new Map(indexGroups.map(group=>[group,[]])),ungrouped=[];
  for(const note of state.notes){const group=membership.get(note.id);(group?buckets.get(group):ungrouped).push(note)}
  for(const group of indexGroups)group.cards=buckets.get(group).map(n=>n.id);
- return [...indexGroups.flatMap(group=>buckets.get(group)),...ungrouped];
+ return [...ungrouped.reverse(),...indexGroups.flatMap(group=>buckets.get(group))];
 }
 function syncGroupOrder(){orderedIndexNotes()}
 function groupChange(action){history();action();syncGroupOrder();save();renderCardIndex()}
@@ -2604,7 +2712,7 @@ function indexGroupHeader(group){
 function commitIndexOrder(ordered,membershipOverrides=new Map()){
  history();
  syncIndexSelection();
- state.notes=ordered;
+ state.notes=[...ordered].reverse();
  if(membershipOverrides.size){
   for(const [id,groupId] of membershipOverrides){
    for(const g of indexGroups)g.cards=g.cards.filter(cardId=>cardId!==id);
@@ -2800,42 +2908,63 @@ $('#indexGroup').onclick=()=>toggleIndexGrouping();
 $('#indexGroupSelected').onclick=()=>toggleIndexGrouping();
 $('#indexClearSelection').onclick=()=>{indexSelection.clear();indexAnchor=null;paintIndexSelection()};
 try{setIndexView(localStorage.getItem("reflatex-index-view"))}catch{setIndexView("list")}
-let indexDragId=null,indexDragIds=[],indexDropTarget=null,indexDropAfter=false;
-function clearIndexDrop(){
- indexDropTarget?.classList.remove("index-drop-before","index-drop-after","index-group-drop");indexDropTarget=null;
-}
+let indexDragId=null,indexDragIds=[];
 function clearIndexDrag(){
- clearIndexDrop();indexDragId=null;indexDragIds=[];
+ indexDragId=null;indexDragIds=[];
  document.querySelectorAll("#indexEntries .index-dragging").forEach(el=>el.classList.remove("index-dragging"));
+ document.querySelectorAll("#indexEntries .index-group-drop").forEach(el=>el.classList.remove("index-group-drop"));
 }
 function beginIndexDrag(entry){
  const id=Number(entry.dataset.indexCardId);
  indexDragId=id;
  indexDragIds=indexSelection.size>1&&indexSelection.has(id)?[...indexSelection]:[id];
- for(const cardId of indexDragIds)$("#indexEntries .index-entry[data-index-card-id='"+cardId+"']")?.classList.add("index-dragging");
+ for(const cardId of indexDragIds)document.querySelector('#indexEntries .index-entry[data-index-card-id="'+cardId+'"]')?.classList.add("index-dragging");
 }
-function indexDropOn(clientX,clientY){
- const el=document.elementFromPoint(clientX,clientY);
- if(!el||!$("#indexEntries").contains(el)){clearIndexDrop();return}
- const header=el.closest('.index-group-header');
- if(header){if(!indexDragIds.some(id=>indexGroups.find(g=>g.id===header.dataset.groupId)?.cards.includes(id))){clearIndexDrop();indexDropTarget=header;header.classList.add('index-group-drop')}return}
- const entry=el.closest(".index-entry");
- if(!entry||indexDragIds.includes(Number(entry.dataset.indexCardId))){clearIndexDrop();return}
- clearIndexDrop();
- const rect=(entry.querySelector(".index-row")||entry).getBoundingClientRect();
- indexDropAfter=$("#cardIndex").dataset.view==="palette"?clientX>rect.left+rect.width/2:clientY>rect.top+rect.height/2;
- indexDropTarget=entry;entry.classList.add(indexDropAfter?"index-drop-after":"index-drop-before");
-}
-function finishIndexDrop(){
- const target=indexDropTarget,after=indexDropAfter,ids=[...indexDragIds];
- if(!target||!ids.length)return clearIndexDrag();
- if(target.classList.contains('index-group-header')){
-  const group=indexGroups.find(g=>g.id===target.dataset.groupId);
-  clearIndexDrag();if(group)moveIndexCardsToGroup(ids,group.id);
- }else{
-  const id=target.dataset.indexCardId;
-  clearIndexDrag();reorderIndexCards(ids,id,after);
+function flipIndexEntries(before){
+ for(const [entry,top] of before){
+  if(!entry.isConnected)continue;
+  const delta=top-entry.getBoundingClientRect().top;
+  if(Math.abs(delta)>1)entry.animate([{transform:`translateY(${delta}px)`},{transform:'none'}],{duration:160,easing:'cubic-bezier(.2,.8,.2,1)'});
  }
+}
+// Live sortable stack: entries shift immediately as the dragged card moves,
+// and the insertion position itself decides the final order.
+function liveIndexDragOver(clientX,clientY){
+ const list=$("#indexEntries"),el=document.elementFromPoint(clientX,clientY);
+ if(!el||!list.contains(el)||!indexDragIds.length)return;
+ const dragging=[...list.querySelectorAll(".index-entry.index-dragging")];
+ if(!dragging.length)return;
+ const header=el.closest(".index-group-header");
+ list.querySelectorAll(".index-group-header.index-group-drop").forEach(h=>h.classList.remove("index-group-drop"));
+ const before=new Map([...list.querySelectorAll(".index-entry")].map(entry=>[entry,entry.getBoundingClientRect().top]));
+ if(header){
+  header.classList.add("index-group-drop");
+  let ref=header.nextElementSibling;
+  for(const node of dragging){if(ref===node){ref=ref.nextElementSibling;continue}list.insertBefore(node,ref)}
+ }else{
+  const entry=el.closest(".index-entry");
+  if(!entry||indexDragIds.includes(Number(entry.dataset.indexCardId))){flipIndexEntries(before);return}
+  const rect=(entry.querySelector(".index-row")||entry).getBoundingClientRect();
+  const after=$("#cardIndex").dataset.view==="palette"?clientX>rect.left+rect.width/2:clientY>rect.top+rect.height/2;
+  let ref=after?entry.nextElementSibling:entry;
+  while(ref&&indexDragIds.includes(Number(ref.dataset?.indexCardId)))ref=ref.nextElementSibling;
+  for(const node of dragging)list.insertBefore(node,ref);
+ }
+ flipIndexEntries(before);
+}
+function commitIndexDrop(){
+ const list=$("#indexEntries"),order=[],membership=new Map();
+ let group=null;
+ for(const child of list.children){
+  if(child.classList.contains("index-group-header")){group=child.dataset.groupId||null;continue}
+  if(child.classList.contains("index-entry")){
+   const n=state.notes.find(x=>String(x.id)===child.dataset.indexCardId);
+   if(n){order.push(n);membership.set(n.id,group)}
+  }
+ }
+ clearIndexDrag();
+ if(order.length!==state.notes.length){renderCardIndex();return}
+ commitIndexOrder(order,new Map([...membership].map(([id,gid])=>[id,gid])));
 }
 $("#indexEntries").addEventListener("dragstart",e=>{
  const entry=e.target.closest(".index-entry");
@@ -2845,14 +2974,16 @@ $("#indexEntries").addEventListener("dragstart",e=>{
 });
 $("#indexEntries").addEventListener("dragover",e=>{
  if(!indexDragIds.length)return;
- e.preventDefault();e.dataTransfer.dropEffect="move";indexDropOn(e.clientX,e.clientY);
+ e.preventDefault();e.dataTransfer.dropEffect="move";liveIndexDragOver(e.clientX,e.clientY);
 });
 $("#indexEntries").addEventListener("drop",e=>{
  if(!indexDragIds.length)return;
- e.preventDefault();indexDropOn(e.clientX,e.clientY);finishIndexDrop();
+ e.preventDefault();liveIndexDragOver(e.clientX,e.clientY);commitIndexDrop();
 });
-$("#indexEntries").addEventListener("dragend",clearIndexDrag);
-$("#indexEntries").addEventListener("dragleave",e=>{if(!e.currentTarget.contains(e.relatedTarget))clearIndexDrop()});
+$("#indexEntries").addEventListener("dragend",()=>{if(indexDragIds.length){clearIndexDrag();renderCardIndex()}});
+$("#indexEntries").addEventListener("dragleave",e=>{
+ if(!e.currentTarget.contains(e.relatedTarget))document.querySelectorAll("#indexEntries .index-group-drop").forEach(h=>h.classList.remove("index-group-drop"));
+});
 // Touch / pen grip reordering (HTML5 drag-and-drop is unavailable on touch devices).
 let indexTouchDrag=null;
 $("#indexEntries").addEventListener("pointerdown",e=>{
@@ -2870,12 +3001,12 @@ $("#indexEntries").addEventListener("pointermove",e=>{
   indexTouchDrag.started=true;
   beginIndexDrag(e.target.closest(".index-entry")||$("#indexEntries .index-entry:has(.index-reorder:focus)"));
  }
- if(indexDragIds.length)indexDropOn(e.clientX,e.clientY);
+ if(indexDragIds.length)liveIndexDragOver(e.clientX,e.clientY);
 });
 function endIndexTouchDrag(e){
  if(indexTouchDrag?.id!==e.pointerId)return;
  const started=indexTouchDrag.started;indexTouchDrag=null;
- if(started)finishIndexDrop();else clearIndexDrag();
+ if(started)commitIndexDrop();else clearIndexDrag();
 }
 $("#indexEntries").addEventListener("pointerup",endIndexTouchDrag);
 $("#indexEntries").addEventListener("pointercancel",endIndexTouchDrag);
@@ -2953,6 +3084,9 @@ $("#closeIndex").onclick=()=>{setIndexOpen(false);$("#toggleIndex").focus()};
 $('#cardIndex').addEventListener('keydown',e=>{
  if(e.key==='F2'&&e.target.matches('[data-card-id]')){e.preventDefault();e.stopPropagation();const n=state.notes.find(n=>String(n.id)===e.target.dataset.cardId);if(n)editIndexHeading(n);return}
  if(indexGroupingKey(e))return;
+ if(e.code==="Space"&&!e.ctrlKey&&!e.metaKey&&!e.altKey&&!e.repeat){
+  e.preventDefault();e.stopPropagation();document.activeElement?.blur();focusForReading();return;
+ }
  e.stopPropagation();
  if($("#cardIndex").dataset.view==="palette"&&!e.altKey&&["ArrowLeft","ArrowRight","ArrowUp","ArrowDown"].includes(e.key)){
   const buttons=[...$("#indexEntries").querySelectorAll("button[data-card-id]")];
@@ -3289,7 +3423,7 @@ const n={id:id??state.nextId++,md,x,y,font:normalizeCardFont(font),size:normaliz
  el.className="card";el.style.left=x+"px";el.style.top=y+"px";el.style.width=width+"px";
  el.innerHTML=`<div class="cardbar"><div class="map-title"></div><time class="card-timestamp"></time></div><div class="cardactions"><button type="button" data-view></button><button type="button" data-card-color-button aria-label="Choose card color" title="Custom card color"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M12 4a8 8 0 0 1 0 16Z"/></svg></button><input type="color" data-card-color hidden aria-label="Card color"><select data-map-color aria-label="Color presets" title="Color presets"><option value="default">Default</option><option value="purple">Amethyst</option><option value="warm">Terracotta</option><option value="ocean">Ocean</option><option value="forest">Forest</option><option value="sunset">Sunset</option><option value="slate">Slate</option></select><select data-font aria-label="Font" title="Font (V)"><option value="serif">Serif</option><option value="sans">Sans</option><option value="mono">Mono</option><option value="slab">Slab</option><option value="humanist">Humanist</option><option value="rounded">Rounded</option><option value="editorial">Editorial</option><option value="hand">Handwritten</option><option value="hand-soft">Hand Soft</option><option value="hand-bold">Hand Bold</option><option value="hand-marker">Hand Marker</option><option value="hand-script">Hand Script</option></select><select data-size aria-label="Card font size" title="Card font size"><option value="50">50%</option><option value="60">60%</option><option value="70">70%</option><option value="80">80%</option><option value="90">90%</option><option value="100">100%</option><option value="110">110%</option><option value="125">125%</option><option value="140">140%</option><option value="160">160%</option></select><button data-map-open class="map-only"></button><button data-card-open></button><button data-edit></button><button data-delete></button></div>
  <div class="resize right" data-side="right"></div><div class="resize bottom" data-side="bottom" title="Resize map height"></div>
- <div class="cardbody">${renderCardMarkdown(n.md,n.highlights)}</div>`;
+ <div class="cardbody">${renderCardMarkdown(n.md,n.highlights)}</div><div class="card-scrollbar" aria-hidden="true"><div class="card-scrollbar-thumb"></div></div><div class="card-scrollbar-h" aria-hidden="true"><div class="card-scrollbar-thumb"></div></div>`;
  setCardActionIcons(el,"note");
  el.dataset.font=n.font;
  el.style.setProperty("--card-font-family",mapFontStack(n.font));
@@ -3399,7 +3533,7 @@ const n={id:id??state.nextId++,md,x,y,width,mapWidth:width,mapHeight:height,type
  }else n.mapReady=renderMap(n);
  empty();return n;
 }
-let panApplyFrame=0,pendingPenCanvasPan=null,suppressCanvasClickUntil=0;
+let panApplyFrame=0,pendingPenCanvasPan=null,pendingPenCardScroll=null,suppressCanvasClickUntil=0;
 window.addEventListener("pointermove",e=>{
  if(state.resize){
   const r=state.resize,dx=(e.clientX-r.sx)/state.scale;
@@ -3435,6 +3569,7 @@ function updateCanvasDrag(e){
  if(!pan.moved&&Math.hypot(e.clientX-pan.sx,e.clientY-pan.sy)>=5){
   pan.moved=true;suppressCanvasClickUntil=performance.now()+500;
  }
+ showOnlyCardTemporarily();
  if(!panApplyFrame)panApplyFrame=requestAnimationFrame(paintCanvasDrag);
 }
 function finishCanvasDrag(pointerId=null){
@@ -3480,7 +3615,7 @@ window.addEventListener("pointerup",e=>{
 window.addEventListener("pointercancel",e=>finishCanvasDrag(e.pointerId));
 canvas.addEventListener("lostpointercapture",e=>finishCanvasDrag(e.pointerId));
 window.addEventListener("blur",()=>{
- pendingPenCanvasPan=null;
+ pendingPenCanvasPan=null;pendingPenCardScroll=null;
  finishCanvasDrag();
 });
 function startResize(e,n,side){
@@ -3492,11 +3627,13 @@ function startResize(e,n,side){
  canvas.style.cursor=side==="bottom"?"ns-resize":"ew-resize";
 }
 function startPan(e){
- if(e.button!==1&&e.button!==2)return;
+ const background=e.target===canvas||e.target===world;
+ const interactive=e.target.closest?.(".card,.toolbar,.zoom,.card-index,.hint,.edge,.editor,.global-settings,.text-highlighter,.card-color-dialog,.help-backdrop,.reading-progress,button,input,select,textarea,a");
+ if(e.button!==1&&e.button!==2&&!(e.button===0&&(background||!interactive)))return;
  e.preventDefault();
  e.stopPropagation();
- if(e.target===canvas||e.target===world)select(null);
  interruptCamera();
+ showOnlyCardTemporarily();
  state.pan={sx:e.clientX,sy:e.clientY,x:state.x,y:state.y,pointerId:e.pointerId,gain:navigation.drag};
  clearTimeout(motionHintTimer);motionHintTimer=0;
  clearTimeout(state.saveTimer);state.saveTimer=0;
@@ -3516,6 +3653,13 @@ canvas.addEventListener("pointerdown",e=>{
   (!mapPane||mapIsUnselected)&&
   !e.target.closest(".cardactions,.resize,button,a,select,input,textarea,[contenteditable='true']");
  if(leftCardSurface){
+  const ctx=readingScrollContext(),card=e.target.closest('.card');
+  // Pen drag on a focused card scrolls its content, never the card itself.
+  if(ctx&&card===ctx.n.el){
+   pendingPenCardScroll={pointerId:e.pointerId,x:e.clientX,y:e.clientY,body:ctx.body,n:ctx.n};
+   try{canvas.setPointerCapture(e.pointerId)}catch{}
+   return;
+  }
   pendingPenCanvasPan={pointerId:e.pointerId,x:e.clientX,y:e.clientY};
   try{canvas.setPointerCapture(e.pointerId)}catch{}
   return;
@@ -3533,6 +3677,16 @@ canvas.addEventListener("pointerdown",e=>{
  try{canvas.setPointerCapture(e.pointerId)}catch{}
 },true);
 window.addEventListener("pointermove",e=>{
+ const scroll=pendingPenCardScroll;
+ if(scroll&&e.pointerType==="pen"&&scroll.pointerId===e.pointerId){
+  e.preventDefault();
+  const dx=e.clientX-scroll.x,dy=e.clientY-scroll.y;
+  scroll.x=e.clientX;scroll.y=e.clientY;
+  scroll.body.scrollTop-=dy*PEN_PAN_GAIN*navigation.drag;
+  scroll.body.scrollLeft-=dx*PEN_PAN_GAIN*navigation.drag;
+  syncCardScrollbar(scroll.n);updateReadingProgress();
+  return;
+ }
  const pending=pendingPenCanvasPan;
  if(!pending||e.pointerType!=="pen"||pending.pointerId!==e.pointerId)return;
  if(Math.hypot(e.clientX-pending.x,e.clientY-pending.y)<6)return;
@@ -3550,9 +3704,11 @@ window.addEventListener("pointermove",e=>{
 },{capture:true,passive:false});
 window.addEventListener("pointerup",e=>{
  if(pendingPenCanvasPan?.pointerId===e.pointerId)pendingPenCanvasPan=null;
+ if(pendingPenCardScroll?.pointerId===e.pointerId)pendingPenCardScroll=null;
 },true);
 window.addEventListener("pointercancel",e=>{
  if(pendingPenCanvasPan?.pointerId===e.pointerId)pendingPenCanvasPan=null;
+ if(pendingPenCardScroll?.pointerId===e.pointerId)pendingPenCardScroll=null;
 },true);
 window.addEventListener("pointermove",e=>{
  if(state.pan?.pointerId!==e.pointerId)return;
@@ -3631,7 +3787,10 @@ canvas.addEventListener("wheel",e=>{
   let dx=d.x,dy=d.y;
   if(e.shiftKey&&Math.abs(dx)<Math.abs(dy)){dx+=dy;dy=0}
   // Horizontal reading gestures release internal scroll so the canvas can pan sideways freely.
-  if(Math.abs(dx)>Math.abs(dy)*0.5)releaseReadingScrollForZoom();
+  if(Math.abs(dx)>Math.abs(dy)*0.5){
+   if(scroll.body.scrollWidth>scroll.body.clientWidth+1){scroll.body.scrollLeft+=dx*navigation.scroll;updateReadingProgress();return}
+   clearReadingScroll();updateReadingProgress()
+  }
   else{
    scroll.body.scrollTop+=dy*navigation.scroll;
    updateReadingProgress();
@@ -3680,8 +3839,8 @@ function flushTouch(){
  }else if(points.length>=2&&gesture?.type==="pinch"){
   const[a,b]=points,cx=(a.x+b.x)/2,cy=(a.y+b.y)/2;
   const ns=clampScale(gesture.s*(Math.hypot(a.x-b.x,a.y-b.y)/gesture.d)**navigation.pinch);
-  if(ns!==state.scale)releaseReadingScrollForZoom();
   state.scale=ns;
+  if(ns!==gesture.s){showOnlyCardTemporarily();releaseReadingScrollForZoom(ns)}
   state.x=cx-gesture.w.x*state.scale;state.y=cy-gesture.w.y*state.scale;
  }
  sync();markCameraMoving();apply();
@@ -4028,7 +4187,7 @@ function fit(widthOnly=false){
  clearReadingScroll();
  const b=cardBounds();
  if(!b){moveTo(innerWidth/2,innerHeight/2,1);return}
- const w=Math.max(1,b.maxX-b.minX),h=Math.max(1,b.maxY-b.minY),p=24,view=focusViewport();
+ const w=Math.max(1,b.maxX-b.minX),h=Math.max(1,b.maxY-b.minY),p=12,view=focusViewport();
  const s=Math.max(MIN_SCALE,Math.min(1.5,widthOnly
   ? Math.max(1,view.width-2*p)/w
   : Math.min(Math.max(1,view.width-2*p)/w,Math.max(1,view.height-2*p)/h)));
@@ -4134,11 +4293,10 @@ function arrange(record=true,reset=true){
 function scheduleArrange(){
  requestAnimationFrame(()=>arrange(false,false));
 }
-const backgrounds=["light","custom","sun","ocean","stars","village"];
+const backgrounds=["light","custom","sun","ocean","village"];
 const backgroundLabels={
  light:"Light",custom:"Custom color",
  sun:"Sun",
- stars:"Stars",
  ocean:"Ocean",
  village:"Village"
 };
@@ -4147,7 +4305,7 @@ document.addEventListener("visibilitychange",()=>{
  canvas.classList.toggle("background-paused",document.hidden);
 });
 function setBackground(name,color){
- const background=name==="dots"?"stars":backgrounds.includes(name)?name:"light";
+ const background=backgrounds.includes(name)?name:"light";
  if(background==="custom"&&/^#[\da-f]{6}$/i.test(color||""))customBackgroundColor=color;
  canvas.style.setProperty("--custom-background",customBackgroundColor);
  canvas.dataset.background=background;
@@ -4301,16 +4459,45 @@ zoomLabel.addEventListener("keydown",e=>{if(e.key==="Enter")zoomLabel.blur();e.s
 $("#actualSize").onclick=()=>zoom(1/state.scale);
 $("#fitView").onclick=showOverview;
 $("#focusCard").onclick=focusForReading;
+const NAV_PRESETS={
+ gentle:{wheel:.7,scroll:.75,pinch:.75,drag:.8,step:1.1},
+ balanced:{wheel:1,scroll:1,pinch:1,drag:1,step:1.2},
+ brisk:{wheel:1.3,scroll:1.3,pinch:1.3,drag:1.25,step:1.3}
+};
+const navInputs=new Map();
 for(const key of ["wheel","scroll","pinch","drag","step"]){
  const input=$("#nav-"+key),output=$("#nav-"+key+"-value");
+ navInputs.set(key,{input,output});
  input.value=navigation[key];
  const refresh=()=>{output.textContent=key==="step"?Math.round((navigation[key]-1)*100)+"%":navigation[key]+"×"};
  refresh();
  input.addEventListener("input",()=>{
-  navigation[key]=Number(input.value);refresh();
+  navigation[key]=Number(input.value);refresh();refreshNavPresetUI();
   try{localStorage.setItem("reflatex-navigation",JSON.stringify(navigation))}catch{}
  });
 }
+function activeNavPreset(){
+ for(const [name,preset] of Object.entries(NAV_PRESETS)){
+  if(Object.entries(preset).every(([key,value])=>Math.abs(navigation[key]-value)<1e-6))return name;
+ }
+ return null;
+}
+function refreshNavPresetUI(){
+ const active=activeNavPreset();
+ for(const button of document.querySelectorAll('#navPresets [data-nav-preset]'))button.setAttribute('aria-pressed',String(button.dataset.navPreset===active));
+}
+function applyNavPreset(name){
+ const preset=NAV_PRESETS[name];if(!preset)return;
+ for(const [key,value] of Object.entries(preset)){
+  navigation[key]=value;
+  const {input,output}=navInputs.get(key);
+  input.value=value;output.textContent=key==="step"?Math.round((value-1)*100)+"%":value+"×";
+ }
+ refreshNavPresetUI();
+ try{localStorage.setItem("reflatex-navigation",JSON.stringify(navigation))}catch{}
+}
+for(const button of document.querySelectorAll('#navPresets [data-nav-preset]'))button.addEventListener('click',()=>applyNavPreset(button.dataset.navPreset));
+refreshNavPresetUI();
 $("#close").onclick=closeEditor;$("#cancel").onclick=closeEditor;$("#applyCard").onclick=()=>applyEditor("note");$("#applyMap").onclick=()=>applyEditor("map")
 $("#edit").onclick=()=>state.selected&&editNote(state.selected)
 $("#duplicate").onclick=duplicate
@@ -4327,12 +4514,12 @@ document.addEventListener("paste",async e=>{
  if(recoveryLoading)await window.conceptcardsReady;
  const p=worldPoint(innerWidth/2,innerHeight/2);
  const n=makeNote(md,p.x-300,p.y-150,600,true);
- select(n);
+ select(n);layoutCards(true);
  focusSelected('readable');
 });
 
 function focusViewport(card){
- const margin=card?.type==='map'?8:24;
+ const margin=8;
  const index=$("#cardIndex"),tray=$(".toolbar");
  // The floating index overlays focused maps; reading cards reserve its space.
  const left=card?.type==='map'||index.hidden?margin:index.getBoundingClientRect().right+margin;
@@ -4411,7 +4598,7 @@ async function focusSelected(mode="readable",options={}){
     return;
   }
   const fitScale=n.type==="map"?Math.min(widthScale,availableHeight/r.h):widthScale;
-  const targetScale=clampScale(Math.min(1.45,fitScale));
+  const targetScale=clampScale(Math.min(2,fitScale));
 
   moveTo(
     centerX-worldCenterX*targetScale,
@@ -4424,7 +4611,10 @@ async function focusSelected(mode="readable",options={}){
 
 function focusForReading(){
  if(!state.selected){showOverview();return}
- focusSelected(state.selected.type==="map"?"fit":state.spaceFocusStep===2?"fit":"readable",{readingSession:true});
+ const mode=state.selected.type==="map"?"fit":state.spaceFocusStep===2?"fit":"readable";
+ // Update the cycle step synchronously so rapid Space presses always alternate.
+ state.spaceFocusStep=mode==="fit"?1:2;
+ focusSelected(mode,{readingSession:true});
 }
 
 function openCardTab(n){
@@ -4511,66 +4701,23 @@ function setCardColorTheme(n,color,record=true){
  save();
 }
 
-let widthShortcutFrame=0,widthShortcutReading=null;
-function captureWidthReading(n){
- const body=n.el.querySelector('.cardbody'),view=focusViewport(),rect=body.getBoundingClientRect();
- const cardRect=n.el.getBoundingClientRect();
- const fitted=state.spaceFocusStep===1&&cardRect.top>=view.top-1&&cardRect.bottom<=view.top+view.height+1&&cardRect.left>=view.left-1&&cardRect.right<=view.left+view.width+1;
- const left=Math.max(view.left,rect.left),right=Math.min(view.left+view.width,rect.right);
- const top=Math.max(view.top,rect.top),bottom=Math.min(view.top+view.height,rect.bottom);
- let range=null;
- if(right>left&&bottom>top){
-  const x=(left+right)/2,y=(top+bottom)/2;
-  if(document.caretRangeFromPoint)range=document.caretRangeFromPoint(x,y);
-  else if(document.caretPositionFromPoint){const caret=document.caretPositionFromPoint(x,y);if(caret){range=document.createRange();range.setStart(caret.offsetNode,caret.offset);range.collapse(true)}}
-  if(!range||range.startContainer.nodeType!==Node.TEXT_NODE||!body.contains(range.startContainer))range=null;
-  if(range){const r=range.getBoundingClientRect();if(!r.height||r.bottom<top||r.top>bottom)range=null}
- }
- const point=range?.getBoundingClientRect();
- return {n,body,range,fitted,point:point?{x:point.left,y:point.top}:null,scrollTop:body.scrollTop,scrollLeft:body.scrollLeft,
-  readingScroll:readingScrollCard===n.el,
-  scale:state.scale,localX:(view.left+view.width/2-state.x)/state.scale-n.x,localY:(view.top+view.height/2-state.y)/state.scale-n.y};
-}
-function restoreWidthReading(reading){
- const {n,body,range,point}=reading;
- if(state.selected!==n||n.type!=='note')return;
- if(reading.fitted){focusSelected('fit',{preserveSize:true});return}
- if(reading.readingScroll&&state.spaceFocusStep===2&&n.type!=='map')ensureReadingScroll(n,reading.scale);
- body.scrollTop=reading.scrollTop;body.scrollLeft=reading.scrollLeft;
- if(range?.startContainer.isConnected&&point){
-  let rect=range.getBoundingClientRect();
-  if(body.scrollHeight>body.clientHeight+1){
-   body.scrollTop+=(rect.top-point.y)/state.scale;
-   rect=range.getBoundingClientRect();
-  }
-  setCameraImmediate(state.x+point.x-rect.left,state.y+point.y-rect.top,reading.scale);
- }else{
-  const view=focusViewport();
-  setCameraImmediate(view.left+view.width/2-(n.x+reading.localX)*reading.scale,view.top+view.height/2-(n.y+reading.localY)*reading.scale,reading.scale);
- }
- rememberCardView(n);finishCameraMotion();updateReadingProgress();
-}
+// Width shortcuts resize only the selected card around its current screen center.
 function resizeSelectedWidth(direction){
  const n=state.selected;if(!n)return;
- const min=Math.min(300,Math.max(200,innerWidth-24)),max=n.type==="map"?1600:1200;
- const current=n.type==="map"?(n.mapWidth||n.el.offsetWidth):(n.width||n.el.offsetWidth);
- const width=Math.max(min,Math.min(max,current+direction*40));
- if(width===current)return;
+ const minWidth=Math.min(300,Math.max(200,innerWidth-24)),maxWidth=n.type==="map"?1600:1200;
+ const oldWidth=n.type==="map"?(n.mapWidth||n.el.offsetWidth):(n.width||n.el.offsetWidth);
+ const width=Math.max(minWidth,Math.min(maxWidth,oldWidth+direction*40));
+ if(width===oldWidth)return;
  history();
- if(n.type==='note'&&widthShortcutReading?.n!==n){interruptCamera();widthShortcutReading=captureWidthReading(n)}
- if(readingScrollCard===n.el)clearReadingScroll();
- n.el.style.width=width+"px";
- if(n.type==="map")n.mapWidth=width;
- else n.width=width;
- layoutCards();
- const mode=state.spaceFocusStep===2&&n.type!=="map"?"readable":"fit";
- if(widthShortcutFrame)cancelAnimationFrame(widthShortcutFrame);
- widthShortcutFrame=requestAnimationFrame(()=>{
-  widthShortcutFrame=0;
-  const reading=widthShortcutReading;widthShortcutReading=null;
-  if(state.selected===n){if(n.type==='note'&&reading?.n===n)restoreWidthReading(reading);else focusSelected(mode,{preserveSize:true})}
- });
- save();
+ const centerScreenX=state.x+(n.x+oldWidth/2)*state.scale;
+ n.x=(centerScreenX-state.x)/state.scale-width/2;
+ n.el.style.left=n.x+'px';
+ n.el.style.width=width+'px';
+ if(n.type==="map")n.mapWidth=width;else n.width=width;
+ for(const row of readingSession.rows){const d=row.dimensions?.get(n);if(d){d.w=width;d.h=cardNaturalHeight(n)}}
+ if(readingScrollCard===n.el)refreshActiveReadingScroll();
+ syncCardScrollbar(n);updateReadingProgress();
+ rememberCardView(n);save();
 }
 
 window.addEventListener("keydown",e=>{
@@ -4696,6 +4843,7 @@ window.addEventListener("keydown",e=>{
      s:()=>cycleBackground(),
      "-":()=>$("#minus").click(),
      "=":()=>$("#plus").click(),
+     "+":()=>$("#plus").click(),
      "[":()=>resizeSelectedWidth(-1),
      "]":()=>resizeSelectedWidth(1)
    };

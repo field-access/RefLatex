@@ -100,7 +100,8 @@ window.createCanvasFileManager=options=>{
  menu.addEventListener('keydown',event=>{
   if(event.key==='Escape'){event.preventDefault();event.stopPropagation();closeMenu();trigger.focus()}
   if(event.key==='ArrowDown'||event.key==='ArrowUp'){
-   event.preventDefault();const buttons=[...menu.querySelectorAll('button')],i=buttons.indexOf(document.activeElement);
+   event.preventDefault();event.stopPropagation();
+   const buttons=[...menu.querySelectorAll('button')],i=buttons.indexOf(document.activeElement);
    buttons[(i+(event.key==='ArrowDown'?1:-1)+buttons.length)%buttons.length]?.focus();
   }
  });
