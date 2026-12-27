@@ -216,24 +216,27 @@ function limitFocusedCardVertical(y){
  return bounds?Math.max(bounds[0],Math.min(bounds[1],y)):y;
 }
 let chromeHideTimer=0;
-function showOnlyCardTemporarily(){
+function showOnlyCardTemporarily(hideScrollbar=false){
  document.body.classList.add('canvas-moving');
+ document.body.classList.toggle('hide-card-scrollbar',hideScrollbar);
  clearTimeout(chromeHideTimer);
- chromeHideTimer=setTimeout(()=>document.body.classList.remove('canvas-moving'),380);
+ chromeHideTimer=setTimeout(()=>{
+  document.body.classList.remove('canvas-moving','hide-card-scrollbar');
+ },380);
 }
 function syncCardScrollbar(n=state.selected){
  const el=n?.el,body=el?.querySelector('.cardbody'),v=el?.querySelector('.card-scrollbar'),h=el?.querySelector('.card-scrollbar-h');
  if(!body||!v||!h)return;
- const active=readingScrollCard===el&&!state.hand&&!state.overviewActive;
+ const active=n===state.selected&&!state.hand&&!state.pan&&!state.resize&&!state.overviewActive&&!document.body.classList.contains('card-traveling');
  const vThumb=v.querySelector('.card-scrollbar-thumb'),hThumb=h.querySelector('.card-scrollbar-thumb');
  const vr=body.scrollHeight-body.clientHeight,hr=body.scrollWidth-body.clientWidth;
- const vt=Math.max(0,v.clientHeight-4),ht=Math.max(0,h.clientWidth-4);
+ const vt=Math.max(24,v.clientHeight-4),ht=Math.max(24,h.clientWidth-4);
  if(active&&vr>1){
-  const size=Math.max(24,vt*body.clientHeight/body.scrollHeight),pos=(body.scrollTop/vr)*(vt-size);
+  const size=Math.max(28,vt*body.clientHeight/body.scrollHeight),pos=(body.scrollTop/vr)*(vt-size);
   v.classList.add('active');vThumb.style.height=size+'px';vThumb.style.top=pos+'px';
  }else v.classList.remove('active');
  if(active&&hr>1){
-  const size=Math.max(24,ht*body.clientWidth/body.scrollWidth),pos=(body.scrollLeft/hr)*(ht-size);
+  const size=Math.max(28,ht*body.clientWidth/body.scrollWidth),pos=(body.scrollLeft/hr)*(ht-size);
   h.classList.add('active');hThumb.style.width=size+'px';hThumb.style.left=pos+'px';
  }else h.classList.remove('active');
 }
@@ -1677,7 +1680,7 @@ function markmapOptions(n){
   // Separate adjacent branches while keeping the main limbs legible.
   lineWidth:node=>depth(node)===1?3:depth(node)===2?2:1.5,
   style:id=>`#${id} .markmap-link{stroke-linecap:round;stroke-linejoin:round}`,
-  duration:350,maxWidth:n.mapSettings?.wrapWidth||240,spacingVertical:defaultMapSpacing,spacingHorizontal:100
+  duration:350,maxWidth:n.mapSettings?.wrapWidth||240,spacingVertical:defaultMapSpacing,spacingHorizontal:52
  };
 }
 function normalizeMapSettings(value){
@@ -2207,7 +2210,7 @@ function interruptCamera(){
  sync();
 }
 function zoomPrecise(f,cx,cy){
- interruptCamera();showOnlyCardTemporarily();
+ interruptCamera();showOnlyCardTemporarily(state.hand);
  if(!Number.isFinite(f)||!Number.isFinite(state.scale)||state.scale<=0){
   setCameraImmediate(innerWidth/2,innerHeight/2,1);
   return;
@@ -2284,7 +2287,8 @@ function markCameraMoving(){
 function finishCameraMotion(){
  if(state.pan||state.raf||cameraInputFrame||fallbackWheelTimer)return;
  clearTimeout(motionHintTimer);motionHintTimer=0;
- document.body.classList.remove("camera-moving");
+ document.body.classList.remove("camera-moving","card-traveling");
+ syncCardScrollbar();
  for(const el of motionRasterCards)el.style.willChange='';
  motionRasterCards.clear();
  if(!overviewRendering&&!state.overviewActive&&world.style.willChange)world.style.willChange="";
@@ -2326,7 +2330,7 @@ function queueCamera(x,y,scale,smooth=false){
  });
 }
 function queueWheelZoom(exponent,cx,cy,smooth){
- showOnlyCardTemporarily();
+ showOnlyCardTemporarily(state.hand);
  const focusAnchor=state.spaceFocusStep>=1?focusZoomAnchor():null;
  if(focusAnchor){cx=focusAnchor.cx;cy=focusAnchor.cy}
  const s=state.targetScale,scale=clampScale(s*2**exponent);
@@ -3645,7 +3649,7 @@ function startPan(e){
  e.preventDefault();
  e.stopPropagation();
  interruptCamera();
- showOnlyCardTemporarily();
+ showOnlyCardTemporarily(true);
  state.pan={sx:e.clientX,sy:e.clientY,x:state.x,y:state.y,pointerId:e.pointerId,gain:navigation.drag};
  clearTimeout(motionHintTimer);motionHintTimer=0;
  clearTimeout(state.saveTimer);state.saveTimer=0;
@@ -3852,7 +3856,7 @@ function flushTouch(){
   const[a,b]=points,cx=(a.x+b.x)/2,cy=(a.y+b.y)/2;
   const ns=clampScale(gesture.s*(Math.hypot(a.x-b.x,a.y-b.y)/gesture.d)**navigation.pinch);
   state.scale=ns;
-  if(ns!==gesture.s){showOnlyCardTemporarily();releaseReadingScrollForZoom(ns)}
+  if(ns!==gesture.s){showOnlyCardTemporarily(state.hand);releaseReadingScrollForZoom(ns)}
   state.x=cx-gesture.w.x*state.scale;state.y=cy-gesture.w.y*state.scale;
  }
  sync();markCameraMoving();apply();
@@ -3942,7 +3946,11 @@ document.addEventListener('selectionchange',()=>{
 });
 textHighlighter.addEventListener('keydown',e=>{
  e.stopPropagation();
- if(e.key==='Escape'){hideTextHighlighter();if(window.ConceptReadAloud?.currentCard())stopReadingAloud()}
+ if(e.key==='Escape'){
+  hideTextHighlighter();
+  if(window.ConceptReadAloud?.currentCard())stopReadingAloud();
+  if(editor.classList.contains('open')){e.preventDefault();closeEditor();return}
+ }
  if(e.key==='Backspace'&&!e.ctrlKey&&!e.metaKey&&!e.altKey&&!e.shiftKey&&clearSelectedTextHighlight())e.preventDefault();
 });
 // Map node text is reordered and whitespace-collapsed relative to Markdown,
@@ -4168,7 +4176,7 @@ function openMapTab(n){
   const dataPayload=n.mapInstance?.state?.data?JSON.stringify(n.mapInstance.state.data).replace(/</g,"\\u003c"):"null";
   const cam=window.d3&&n.mapInstance?.svg?.node()?d3.zoomTransform(n.mapInstance.svg.node()):null;
   const initialTransform=cam&&cam.k>0?JSON.stringify({x:cam.x,y:cam.y,k:cam.k}):"null";
-  const html=`<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${title}</title><link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>${fontLink}<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.22/dist/katex.min.css"><link rel="stylesheet" href="${stylesheet}">${winBg.css}<style>:root{${readingStyleText()}}html,body{height:100%;margin:0}.card.map-window{position:fixed;inset:0;width:100%;height:100%;min-width:0;max-width:none;min-height:0;border:0;border-radius:0}.map-window .cardbody{height:100%;padding:0}.map-window .map-pane{height:100%;background:transparent}.map-window .map-pane>svg{width:100%;height:100%}</style></head><body class="${darkMode?"dark":""}" ${winBg.attr}><article class="card map-card map-window" data-map-color="${theme}" data-custom-color="${/^#[0-9a-f]{6}$/i.test(theme)}" data-font="${normalizeCardFont(n.mapFont)}" data-map-style="${n.mapSettings?.style||'classic'}" data-font-size="${size}" style="${customColorStyle(theme)}--card-font-family:${escapeHtml(fontStack)};--map-font-family:${escapeHtml(fontStack)}"><div class="cardbody"><div class="map-pane"><svg id="map"></svg></div></div></article><script src="https://cdn.jsdelivr.net/npm/d3@7"><\/script><script src="https://cdn.jsdelivr.net/npm/katex@0.16.22/dist/katex.min.js"><\/script><script src="https://cdn.jsdelivr.net/npm/markmap-lib@0.18.12"><\/script><script src="https://cdn.jsdelivr.net/npm/markmap-view@0.18.12"><\/script><script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.12.0/highlight.min.js"><\/script><script src="${highlightScript}"><\/script><script src="${escapeHtml(new URL('markmap-layouts.js',location.href).href)}"><\/script><script>const md=${payload};const colors=${colorPayload};${mapBranchIndex.toString()};${mapBranchColor.toString()};const highlights=${highlightPayload};const root=${dataPayload}||new markmap.Transformer().transform(md).root;const initialTransform=${initialTransform};const depth=node=>node.state?.depth||0;const svg=document.querySelector("#map");const map=markmap.Markmap.create(svg,{autoFit:false,duration:350,maxWidth:${n.mapSettings?.wrapWidth||240},spacingHorizontal:100,spacingVertical:${defaultMapSpacing},...(colors?{color:node=>mapBranchColor(node,colors)}:{}),lineWidth:node=>depth(node)===1?3:depth(node)===2?2:1.5,style:id=>"#"+id+" .markmap-link{stroke-linecap:round;stroke-linejoin:round}"});${enableMapLineWeights.toString()};enableMapLineWeights(svg,map);ConceptMarkmapLayouts.install(map,()=>(${JSON.stringify(n.mapSettings||{})}));${createWheelInputState.toString()};const wheelInput=createWheelInputState();${isTouchpadPinch.toString()};${wheelZoomSensitivity.toString()};${enableMapCameraFrames.toString()};let mapNavigation={drag:1};try{mapNavigation=JSON.parse(localStorage.getItem("reflatex-navigation")||"{}")}catch{}enableMapCameraFrames(svg,map,mapNavigation);${enableMapLocalFit.toString()};enableMapLocalFit(svg,map);(async()=>{await document.fonts.ready;await map.setData(root);svg.querySelectorAll("pre code").forEach(code=>{if(window.hljs){try{hljs.highlightElement(code)}catch{}}});ConceptTextHighlights.paint(document.querySelector(".map-pane"),highlights);if(initialTransform){const t=d3.zoomIdentity.translate(initialTransform.x,initialTransform.y).scale(initialTransform.k);d3.select(svg).call(map.zoom.transform,t)}else await map.fit()})().catch(error=>{document.querySelector(".map-pane").textContent="Could not render this map: "+error.message});<\/script></body></html>`;
+  const html=`<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${title}</title><link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>${fontLink}<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.22/dist/katex.min.css"><link rel="stylesheet" href="${stylesheet}">${winBg.css}<style>:root{${readingStyleText()}}html,body{height:100%;margin:0}.card.map-window{position:fixed;inset:0;width:100%;height:100%;min-width:0;max-width:none;min-height:0;border:0;border-radius:0}.map-window .cardbody{height:100%;padding:0}.map-window .map-pane{height:100%;background:transparent}.map-window .map-pane>svg{width:100%;height:100%}</style></head><body class="${darkMode?"dark":""}" ${winBg.attr}><article class="card map-card map-window" data-map-color="${theme}" data-custom-color="${/^#[0-9a-f]{6}$/i.test(theme)}" data-font="${normalizeCardFont(n.mapFont)}" data-map-style="${n.mapSettings?.style||'classic'}" data-font-size="${size}" style="${customColorStyle(theme)}--card-font-family:${escapeHtml(fontStack)};--map-font-family:${escapeHtml(fontStack)}"><div class="cardbody"><div class="map-pane"><svg id="map"></svg></div></div></article><script src="https://cdn.jsdelivr.net/npm/d3@7"><\/script><script src="https://cdn.jsdelivr.net/npm/katex@0.16.22/dist/katex.min.js"><\/script><script src="https://cdn.jsdelivr.net/npm/markmap-lib@0.18.12"><\/script><script src="https://cdn.jsdelivr.net/npm/markmap-view@0.18.12"><\/script><script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.12.0/highlight.min.js"><\/script><script src="${highlightScript}"><\/script><script src="${escapeHtml(new URL('markmap-layouts.js',location.href).href)}"><\/script><script>const md=${payload};const colors=${colorPayload};${mapBranchIndex.toString()};${mapBranchColor.toString()};const highlights=${highlightPayload};const root=${dataPayload}||new markmap.Transformer().transform(md).root;const initialTransform=${initialTransform};const depth=node=>node.state?.depth||0;const svg=document.querySelector("#map");const map=markmap.Markmap.create(svg,{autoFit:false,duration:350,maxWidth:${n.mapSettings?.wrapWidth||240},spacingHorizontal:52,spacingVertical:${defaultMapSpacing},...(colors?{color:node=>mapBranchColor(node,colors)}:{}),lineWidth:node=>depth(node)===1?3:depth(node)===2?2:1.5,style:id=>"#"+id+" .markmap-link{stroke-linecap:round;stroke-linejoin:round}"});${enableMapLineWeights.toString()};enableMapLineWeights(svg,map);ConceptMarkmapLayouts.install(map,()=>(${JSON.stringify(n.mapSettings||{})}));${createWheelInputState.toString()};const wheelInput=createWheelInputState();${isTouchpadPinch.toString()};${wheelZoomSensitivity.toString()};${enableMapCameraFrames.toString()};let mapNavigation={drag:1};try{mapNavigation=JSON.parse(localStorage.getItem("reflatex-navigation")||"{}")}catch{}enableMapCameraFrames(svg,map,mapNavigation);${enableMapLocalFit.toString()};enableMapLocalFit(svg,map);(async()=>{await document.fonts.ready;await map.setData(root);svg.querySelectorAll("pre code").forEach(code=>{if(window.hljs){try{hljs.highlightElement(code)}catch{}}});ConceptTextHighlights.paint(document.querySelector(".map-pane"),highlights);if(initialTransform){const t=d3.zoomIdentity.translate(initialTransform.x,initialTransform.y).scale(initialTransform.k);d3.select(svg).call(map.zoom.transform,t)}else await map.fit()})().catch(error=>{document.querySelector(".map-pane").textContent="Could not render this map: "+error.message});<\/script></body></html>`;
   const tab=window.open();if(!tab){alert("Allow pop-ups to open this mind map.");return}
   tab.document.write(html);tab.document.close();
 }
@@ -4706,7 +4714,9 @@ function cycleSelected(direction){
   select(n);
   state.spaceFocusStep=level;state.navFocusLevel=level;
   // Keep the exact Space-selected zoom level and focus geometry across cards.
+  document.body.classList.add('card-traveling');
   moveTo(x,y,scale,true);
+  if(!state.raf)document.body.classList.remove('card-traveling');
   if(level===2&&n.type!=="map")ensureReadingScroll(n,scale);else clearReadingScroll();
   const body=n.el.querySelector(".cardbody");
   if(body){
@@ -4780,8 +4790,12 @@ function resizeSelectedWidth(direction){
 
 window.addEventListener("keydown",e=>{
  if(recoveryLoading){if(!((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='v'))e.preventDefault();return}
- if(e.key==='Escape'&&readAloud.popup&&!readAloud.popup.hidden&&document.activeElement===readAloud.popup.querySelector('[data-ra-voice]'))return;
- if(e.key==='Escape'){hideTextHighlighter();if(window.ConceptReadAloud?.currentCard())stopReadingAloud()}
+ if(e.key==='Escape'&&window.ConceptReadAloud?.getPopup()&&!window.ConceptReadAloud.getPopup().hidden&&document.activeElement===window.ConceptReadAloud.getPopup().querySelector('[data-ra-voice]'))return;
+ if(e.key==='Escape'){
+  hideTextHighlighter();
+  if(window.ConceptReadAloud?.currentCard())stopReadingAloud();
+  if(editor.classList.contains('open')){e.preventDefault();closeEditor();return}
+ }
  if(!helpBackdrop.hidden){
    e.stopImmediatePropagation();
    if(e.key==="Escape"){e.preventDefault();closeHelp()}
@@ -4840,7 +4854,7 @@ window.addEventListener("keydown",e=>{
  */
  const key=e.key.toLowerCase();
  if(!mod&&!e.altKey&&!e.shiftKey&&key==="l"&&!document.activeElement?.matches?.('input,textarea,select,[contenteditable="true"]')){
-  e.preventDefault();if(!e.repeat)readCardAloud();return;
+  e.preventDefault();if(!e.repeat)readCardAloud(state.selected,true);return;
  }
  if(mod&&e.shiftKey&&!e.altKey&&key==='h'){
   e.preventDefault();if(!e.repeat)showTextHighlighter();return;

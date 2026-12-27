@@ -2110,8 +2110,6 @@ body:not(.dark) #cardIndex[data-view="list"] .index-entry.group-picked>.index-ro
 .card-scrollbar:hover,.card-scrollbar-h:hover,.card-scrollbar.dragging,.card-scrollbar-h.dragging{opacity:.9}
 .card-scrollbar:hover .card-scrollbar-thumb,.card-scrollbar.dragging .card-scrollbar-thumb{background:color-mix(in srgb,var(--ink) 42%,transparent)}
 .card-scrollbar-h:hover .card-scrollbar-thumb,.card-scrollbar-h.dragging .card-scrollbar-thumb{background:color-mix(in srgb,var(--ink) 42%,transparent)}
-body.canvas-moving .card-scrollbar,body.canvas-moving .card-scrollbar-h{display:none!important}
-
 /* Code blocks: one consistent spacing system (no conflicting overrides). */
 .cardbody pre.line-numbered{
  position:relative;display:block;width:100%;max-width:100%;
@@ -2380,12 +2378,28 @@ body.dark .toolbar,body.dark .zoom,body.dark .edge,body.dark .hint{
 }
 .highlight-speak .icon{width:14px;height:14px;stroke-width:1.8}
 .highlight-speak:hover,.highlight-speak:focus-visible{color:var(--ink);background:color-mix(in srgb,var(--highlight-theme,#9b98d8) 16%,transparent)}
-/* Built-in highlight-colored progress for the spoken sentence */
-.ra-sentence-overlay{
- position:absolute;pointer-events:none;z-index:10;border-radius:3px;
- background:color-mix(in srgb,var(--highlight-theme,#9b98d8) 42%,transparent)
-}
-
 /* Markmap task-list checkbox icons stay inline-sized, never full-pane rectangles. */
 .markmap-foreign svg{display:inline-block;width:1em;height:1em;flex:none;vertical-align:-.15em;fill:currentColor;stroke:none}
 .cardbody svg{flex:none}
+
+/* Custom scrollbar keeps real geometry while inactive so its thumb never
+   shrinks to minimum or resets to top when the card is selected. */
+.card-scrollbar,.card-scrollbar-h{display:block!important;opacity:0;pointer-events:none}
+.card-scrollbar.active,.card-scrollbar-h.active{opacity:.85;pointer-events:auto}
+/* Hide the custom scrollbar only during pan, navigation travel, or H zoom mode. */
+body.canvas-panning .card-scrollbar,body.canvas-panning .card-scrollbar-h,
+body.card-traveling .card-scrollbar,body.card-traveling .card-scrollbar-h,
+body.hand-mode .card-scrollbar,body.hand-mode .card-scrollbar-h,
+body.hide-card-scrollbar .card-scrollbar,body.hide-card-scrollbar .card-scrollbar-h{display:none!important}
+
+/* Warm, single-layer sentence highlight for read aloud: legible, never purple. */
+.ra-sentence-overlay{position:absolute;inset:0;pointer-events:none;z-index:10;opacity:.9}
+.ra-sentence-rect{
+ position:absolute;border-radius:3px;
+ background:linear-gradient(180deg,rgba(255,224,130,.42),rgba(255,224,130,.30));
+ box-shadow:inset 0 -1px 0 rgba(214,165,52,.18)
+}
+body.dark .ra-sentence-rect{
+ background:linear-gradient(180deg,rgba(255,210,100,.24),rgba(255,210,100,.16));
+ box-shadow:inset 0 -1px 0 rgba(255,210,100,.14)
+}

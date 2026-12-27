@@ -8,7 +8,7 @@
    const clear=node=>{node.state.mapSide=0;if(!node.payload?.fold)for(const child of node.children||[])clear(child)};clear(root);
    return;
   }
-  const nodes=[],children=new Map(),sizes=new Map(),gap=map.options.spacingHorizontal||100,sibling=map.options.spacingVertical||14;
+  const nodes=[],children=new Map(),sizes=new Map(),gap=map.options.spacingHorizontal||52,sibling=map.options.spacingVertical||14;
   const measure=node=>{
    nodes.push(node);const list=node.payload?.fold?[]:node.children||[];children.set(node,list);
    const childSizes=list.map(measure),r=node.state.rect;
@@ -46,9 +46,20 @@
   map.state.rect={x1:Math.min(...nodes.map(n=>n.state.rect.x))-boundsPadding,y1:Math.min(...nodes.map(n=>n.state.rect.y))-boundsPadding,
    x2:Math.max(...nodes.map(n=>n.state.rect.x+n.state.rect.width))+boundsPadding,y2:Math.max(...nodes.map(n=>n.state.rect.y+n.state.rect.height))+boundsPadding};
  }
+ // Crisp rounded-elbow connectors: short, tidy, never big circular S-curves.
+ function horizontalElbow(x1,y1,x2,y2,radius=8){
+  const dx=x2-x1,dy=y2-y1,sx=dx>=0?1:-1,sy=dy>=0?1:-1,r=Math.min(radius,Math.abs(dx)*.4,Math.abs(dy)/2);
+  if(Math.abs(dy)<1||r<1)return `M${x1},${y1}H${x2}`;
+  const bend=x1+dx*.42;
+  return `M${x1},${y1}H${bend-sx*r}Q${bend},${y1} ${bend},${y1+sy*r}V${y2-sy*r}Q${bend},${y2} ${bend+sx*r},${y2}H${x2}`;
+ }
+ function verticalElbow(x1,y1,x2,y2,radius=8){
+  const dx=x2-x1,dy=y2-y1,sx=dx>=0?1:-1,sy=dy>=0?1:-1,middle=(y1+y2)/2,r=Math.min(radius,Math.abs(dy)/2,Math.abs(dx)/2);
+  if(Math.abs(dx)<1||r<1)return `M${x1},${y1}V${middle}H${x2}V${y2}`;
+  return `M${x1},${y1}V${middle-sy*r}Q${x1},${middle} ${x1+sx*r},${middle}H${x2-sx*r}Q${x2},${middle} ${x2},${middle+sy*r}V${y2}`;
+ }
  function connect(map,layout,style){
   const centered=style==='minimal'||style==='cards';
-  if(layout==='tree'&&!centered)return;
   // Native scrollHeight rounds fractional label heights. Reserve one paint
   // pixel so the Cards inset border fits, without changing branch geometry.
   if(style==='cards')map.g.selectAll('.markmap-node .markmap-foreign').attr('height',node=>node.state.rect.height+1);
@@ -62,12 +73,11 @@
   map.g.selectAll('path.markmap-link').interrupt().attr('stroke',edge=>map.options.color(edge.target)).attr('stroke-width',edge=>lineWidth(edge.target)).attr('d',edge=>{
    const a=edge.source.state.rect,b=edge.target.state.rect;
    if(layout==='org-chart'){
-    const x1=a.x+a.width/2,y1=a.y+a.height+(centered?circleGap:lineWidth(edge.source)/2),x2=b.x+b.width/2,y2=b.y,middle=(y1+y2)/2;
-    return `M${x1},${y1}V${middle}H${x2}V${y2}`;
+    const x1=a.x+a.width/2,y1=a.y+a.height+(centered?circleGap:lineWidth(edge.source)/2),x2=b.x+b.width/2,y2=b.y;
+    return verticalElbow(x1,y1,x2,y2,6);
    }
    const left=edge.target.state.mapSide===-1,x1=left?a.x:a.x+a.width,x2=left?b.x+b.width:b.x;
-   const y1=a.y+(centered?a.height/2:a.height+lineWidth(edge.source)/2),y2=b.y+(centered?b.height/2:b.height+lineWidth(edge.target)/2),middle=(x1+x2)/2;
-   return `M${x1},${y1}C${middle},${y1} ${middle},${y2} ${x2},${y2}`;
+   return horizontalElbow(x1,a.y+a.height/2,x2,b.y+b.height/2,8);
   });
   paintCircles(map,layout,centered);
  }
@@ -96,7 +106,7 @@
     const config=settings();connect(this,config.layout||'tree',config.style||'classic');return {result,paints};
    });
    scheduled=drawing.then(()=>{},()=>{});
-   const operation=drawing.then(async({result,paints})=>{await Promise.all(paints);const config=settings();paintCircles(this,config.layout||'tree',config.style==='minimal'||config.style==='cards');return result});
+   const operation=drawing.then(async({result,paints})=>{await Promise.all(paints);const config=settings();connect(this,config.layout||'tree',config.style||'classic');return result});
    this.renderReady=operation;return operation;
   };
  }

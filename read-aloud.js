@@ -78,16 +78,25 @@
   const range=document.createRange();
   try{range.setStart(a.node,a.offset);range.setEnd(b.node,b.offset)}catch{return}
   if(range.collapsed)return;
-  const cardRect=card.el.getBoundingClientRect(),scale=state.current?.scale||1;
+  // Derive the live rendered scale from the card itself so highlights stay
+  // aligned through focus animations, zoom, and without needing a refocus.
+  const cardRect=card.el.getBoundingClientRect();
+  const scale=cardRect.width/Math.max(1,card.el.offsetWidth)||1;
+  const overlay=document.createElement('div');overlay.className='ra-sentence-overlay';
+  const seen=[];
   for(const rect of range.getClientRects()){
    if(rect.width<1||rect.height<1)continue;
-   const box=document.createElement('div');box.className='ra-sentence-overlay';
-   box.style.left=((rect.left-cardRect.left)/scale-1)+'px';
-   box.style.top=((rect.top-cardRect.top)/scale)+'px';
-   box.style.width=(rect.width/scale)+'px';
-   box.style.height=(rect.height/scale)+'px';
-   card.el.appendChild(box);
+   const left=(rect.left-cardRect.left)/scale-1,top=(rect.top-cardRect.top)/scale-1;
+   const width=rect.width/scale,height=Math.max(1,rect.height/scale-.5);
+   // Merge/skip rects that substantially overlap an existing one (no double tint).
+   if(seen.some(r=>Math.abs(r.top-top)<2&&Math.abs(r.left-left)<2))continue;
+   seen.push({left,top,width,height});
+   const line=document.createElement('div');line.className='ra-sentence-rect';
+   line.style.left=left+'px';line.style.top=top+'px';
+   line.style.width=width+'px';line.style.height=height+'px';
+   overlay.appendChild(line);
   }
+  if(overlay.childNodes.length)card.el.appendChild(overlay);
  }
  function refreshOverlay(){
   const cur=state.current;if(cur&&!cur.paused&&cur.sentences[cur.index])drawSentence(cur.card,cur.sentences[cur.index],cur.map);
@@ -115,7 +124,7 @@
   toggle.onclick=()=>togglePause();
   rate.oninput=()=>{state.rate=Number(rate.value);el.querySelector('[data-ra-rate-value]').textContent=state.rate.toFixed(1)+'×';savePrefs()};
   voice.onchange=()=>{state.voiceURI=voice.value;savePrefs()};
-  el.querySelector('[data-ra-close]').onclick=()=>{el.hidden=true};
+  el.querySelector('[data-ra-close]').onclick=()=>stop();
   el.addEventListener('pointerdown',e=>e.stopPropagation());
   el.addEventListener('keydown',e=>{if(e.key==='Escape'&&document.activeElement===voice){e.preventDefault();e.stopPropagation();voice.blur()}});
   if('speechSynthesis' in window)window.speechSynthesis.addEventListener?.('voiceschanged',refreshVoices);
