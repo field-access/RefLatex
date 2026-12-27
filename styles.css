@@ -2368,7 +2368,7 @@ body.dark .toolbar,body.dark .zoom,body.dark .edge,body.dark .hint{
  border-radius:8px;background:var(--neu-bg,#eceae4);color:var(--neu-ink,#2f3338);font:11px var(--ui-font)
 }
 .card .cardactions>[data-read-aloud].active{color:var(--card-accent,var(--accent))!important;background:color-mix(in srgb,var(--ink) 8%,transparent)!important}
-::highlight(reading-aloud-sentence){background:color-mix(in srgb,#ffd54f 55%,transparent);color:inherit;border-radius:2px}
+::highlight(reading-aloud-sentence){background:color-mix(in srgb,var(--card-accent,var(--accent)) 24%,transparent);color:inherit;border-radius:2px}
 
 /* Speaker button in the selection/highlight palette */
 .highlight-speak{
@@ -2392,14 +2392,12 @@ body.card-traveling .card-scrollbar,body.card-traveling .card-scrollbar-h,
 body.hand-mode .card-scrollbar,body.hand-mode .card-scrollbar-h,
 body.hide-card-scrollbar .card-scrollbar,body.hide-card-scrollbar .card-scrollbar-h{display:none!important}
 
-/* Warm, single-layer sentence highlight for read aloud: legible, never purple. */
-.ra-sentence-overlay{position:absolute;inset:0;pointer-events:none;z-index:10;opacity:.9}
+/* Read-aloud sentence highlight: flat, crisp tint matching the current card theme. */
+.card{--ra-highlight-color:var(--card-accent,var(--accent))}
+body.dark .card{--ra-highlight-color:var(--card-accent-dark,var(--card-accent,var(--accent)))}
+.ra-sentence-overlay{position:absolute;inset:0;pointer-events:none;z-index:10;opacity:1;filter:none;backdrop-filter:none}
 .ra-sentence-rect{
- position:absolute;border-radius:3px;
- background:linear-gradient(180deg,rgba(255,224,130,.42),rgba(255,224,130,.30));
- box-shadow:inset 0 -1px 0 rgba(214,165,52,.18)
+ position:absolute;border-radius:3px;filter:none;backdrop-filter:none;box-shadow:none;
+ background:color-mix(in srgb,var(--ra-highlight-color) 22%,transparent)
 }
-body.dark .ra-sentence-rect{
- background:linear-gradient(180deg,rgba(255,210,100,.24),rgba(255,210,100,.16));
- box-shadow:inset 0 -1px 0 rgba(255,210,100,.14)
-}
+body.dark .ra-sentence-rect{background:color-mix(in srgb,var(--ra-highlight-color) 26%,transparent)}

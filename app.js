@@ -629,7 +629,7 @@ function setCardActionIcons(el,type){
  setButtonIcon(el.querySelector("[data-delete]"),"trash2",type==="map"?"Delete map (Delete)":"Delete card (Delete)");
  el.querySelector('[data-map-color]').title='Color presets (Shift+C cycles presets)';
  el.querySelector('[data-font]').title='Card font (V / Shift+V)';
- el.querySelector('[data-size]').title='Text size (1–9, 0); 4 restores 80%';
+ el.querySelector('[data-size]').title='Text size (1–9, 0); 3 sets the 70% default';
  el.querySelector('.resize.right').title='Drag to resize width ([ / ] also resize)';
 }
 const LEGACY_MAP_FONTS={modern:"dm-sans",editorial:"lora",geometric:"poppins",humanist:"nunito",mono:"mono",rounded:"nunito",handwritten:"hand-patrick"};
@@ -652,6 +652,17 @@ const CARD_FONTS=CARD_FONT_GROUPS.flatMap(([,fonts])=>fonts);
 const MAP_FONTS=CARD_FONTS.map(([value])=>value);
 let defaultFontPreference="poppins";
 function newCardFont(){return defaultFontPreference}
+// New cards default to 70% (shortcut 3); the last chosen size is remembered.
+const DEFAULT_CARD_SIZE="70";
+const CARD_SIZES=['50','60','70','80','90','100','110','125','140','160'];
+let defaultSizePreference=DEFAULT_CARD_SIZE;
+function newCardSize(){return defaultSizePreference}
+function setDefaultCardSize(size){
+ const normalized=CARD_SIZES.includes(String(size))?String(size):DEFAULT_CARD_SIZE;
+ defaultSizePreference=normalized;
+ try{localStorage.setItem('reflatex-default-size',normalized)}catch{}
+}
+try{const saved=localStorage.getItem('reflatex-default-size');if(CARD_SIZES.includes(saved))defaultSizePreference=saved}catch{}
 let defaultThemePreference='slate';
 function newCardTheme(){return validCardColor(defaultThemePreference)?defaultThemePreference:randomCardTheme()}
 const CODE_FONTS=[
@@ -2369,7 +2380,7 @@ function zoom(f,cx,cy){
  zoomPrecise(f,cx,cy);
  clearTimeout(state.saveTimer);state.saveTimer=setTimeout(save,180);
 }
-function snapshotData(){return {x:state.x,y:state.y,scale:state.scale,nextId:state.nextId,layoutMode:state.layoutMode,overviewActive:state.overviewActive,groups:indexGroups.map(group=>({...group,cards:[...group.cards]})),readingCards:[...readingSession.cards.keys()],notes:state.notes.map(n=>({id:n.id,md:n.md,x:n.x,y:n.y,w:n.type==="map"?(n.mapWidth||n.width||n.el.offsetWidth):(n.width||n.el.offsetWidth),h:n.mapHeight,mapWidth:n.mapWidth,mapHeight:n.mapHeight,font:n.font||"mono",size:n.size||"80",type:n.type||"note",mapColor:n.mapColor||"default",highlights:(n.highlights||[]).map(item=>({...item,...(Array.isArray(item.mathSources)?{mathSources:[...item.mathSources]}:{})})),mapFont:n.mapFont||"modern",sourceName:n.sourceName||undefined,createdAt:n.createdAt,mapSettings:n.mapSettings||undefined,mapPaletteSeed:n.mapPaletteSeed||undefined}))}}
+function snapshotData(){return {x:state.x,y:state.y,scale:state.scale,nextId:state.nextId,layoutMode:state.layoutMode,overviewActive:state.overviewActive,groups:indexGroups.map(group=>({...group,cards:[...group.cards]})),readingCards:[...readingSession.cards.keys()],notes:state.notes.map(n=>({id:n.id,md:n.md,x:n.x,y:n.y,w:n.type==="map"?(n.mapWidth||n.width||n.el.offsetWidth):(n.width||n.el.offsetWidth),h:n.mapHeight,mapWidth:n.mapWidth,mapHeight:n.mapHeight,font:n.font||"mono",size:n.size||newCardSize(),type:n.type||"note",mapColor:n.mapColor||"default",highlights:(n.highlights||[]).map(item=>({...item,...(Array.isArray(item.mathSources)?{mathSources:[...item.mathSources]}:{})})),mapFont:n.mapFont||"modern",sourceName:n.sourceName||undefined,createdAt:n.createdAt,mapSettings:n.mapSettings||undefined,mapPaletteSeed:n.mapPaletteSeed||undefined}))}}
 function snapshot(){return JSON.stringify(snapshotData())}
 function history(){
  if(state.historyLock)return;
@@ -3223,7 +3234,7 @@ function hydrateRecoveryCards(records=[]){
 }
 function noteToRecoveryRecord(note){
  const map=note.type==="map",markdown=typeof note.md==="string"?note.md:note.markdown;
- return {id:note.id,md:markdown,x:Number.isFinite(note.x)?note.x:0,y:Number.isFinite(note.y)?note.y:0,w:map?(note.mapWidth||note.width||note.w||960):(note.width||note.w||600),h:map?(note.mapHeight||note.height||note.h||640):undefined,mapWidth:note.mapWidth,mapHeight:note.mapHeight,font:note.font||"mono",size:note.size||"80",type:map?"map":"note",mapColor:note.mapColor||"default",highlights:note.highlights||[],mapFont:note.mapFont||"modern",sourceName:note.sourceName||undefined,createdAt:note.createdAt,mapSettings:note.mapSettings||note.experimentalMap||undefined,mapPaletteSeed:note.mapPaletteSeed||undefined};
+ return {id:note.id,md:markdown,x:Number.isFinite(note.x)?note.x:0,y:Number.isFinite(note.y)?note.y:0,w:map?(note.mapWidth||note.width||note.w||960):(note.width||note.w||600),h:map?(note.mapHeight||note.height||note.h||640):undefined,mapWidth:note.mapWidth,mapHeight:note.mapHeight,font:note.font||"mono",size:note.size||newCardSize(),type:map?"map":"note",mapColor:note.mapColor||"default",highlights:note.highlights||[],mapFont:note.mapFont||"modern",sourceName:note.sourceName||undefined,createdAt:note.createdAt,mapSettings:note.mapSettings||note.experimentalMap||undefined,mapPaletteSeed:note.mapPaletteSeed||undefined};
 }
 function applyStoredCanvasMetadata(data){
  clearReadingScroll();
@@ -3406,7 +3417,7 @@ async function importMarkdownFiles(fileList){
    history();
    const font=newCardFont();
    const imported=contents.map((result,i)=>result.status==='fulfilled'?{md:result.value,name:files[i].name}:null).filter(Boolean);
-   for(const item of imported)makeNote(item.md,0,0,600,false,null,font,'80',newCardTheme(),'modern',null,null,[],item.name);
+   for(const item of imported)makeNote(item.md,0,0,600,false,null,font,newCardSize(),newCardTheme(),'modern',null,null,[],item.name);
    clearReadingScroll();layoutCards();state.overviewActive=true;state.spaceFocusStep=0;
    select(state.notes.at(-1));sync();apply();empty();fit(false);save();
   }
@@ -3424,11 +3435,11 @@ async function importMarkdownFiles(fileList){
 }
 
 function normalizeCardSize(size){
- const value=String(size??'80');
- if(value==='180')return '160';
- return ['50','60','70','80','90','100','110','125','140','160'].includes(value)?value:'80';
+ const value=String(size??DEFAULT_CARD_SIZE);
+ if(value==='180')return DEFAULT_CARD_SIZE;
+ return CARD_SIZES.includes(value)?value:DEFAULT_CARD_SIZE;
 }
-function makeNote(md,x,y,w=600,record=true,id=null,font=newCardFont(),size="80",mapColor=newCardTheme(),mapFont="modern",mapWidth=null,mapHeight=null,highlights=[],sourceName='',createdAt=new Date().toISOString(),mapSettings=null){
+function makeNote(md,x,y,w=600,record=true,id=null,font=newCardFont(),size=newCardSize(),mapColor=newCardTheme(),mapFont="modern",mapWidth=null,mapHeight=null,highlights=[],sourceName='',createdAt=new Date().toISOString(),mapSettings=null){
  if(record)history();
  const minWidth=Math.min(300,Math.max(200,innerWidth-24));
  const width=Math.max(minWidth,Math.min(1200,w||600));
@@ -3481,6 +3492,7 @@ const n={id:id??state.nextId++,md,x,y,font:normalizeCardFont(font),size:normaliz
  el.querySelector("[data-font]").onfocus=()=>select(n);
  el.querySelector("[data-size]").onchange=e=>{
   history();n.size=normalizeCardSize(e.target.value);el.dataset.fontSize=n.size;
+  setDefaultCardSize(n.size);
   el.querySelector(".cardbody").style.setProperty("--card-font-scale",String(Number(n.size)/100));
   syncMapAppearance(n);
   if(readingScrollCard===n.el)refreshReadingScroll(n);
@@ -3494,7 +3506,7 @@ const n={id:id??state.nextId++,md,x,y,font:normalizeCardFont(font),size:normaliz
  empty();
  return n;
 }
-function makeMap(md,x,y,w=null,h=null,record=true,id=null,mapColor=newCardTheme(),mapFont=newCardFont(),size="80",highlights=[],sourceName='',createdAt=new Date().toISOString(),mapSettings=null,deferRender=false){
+function makeMap(md,x,y,w=null,h=null,record=true,id=null,mapColor=newCardTheme(),mapFont=newCardFont(),size=newCardSize(),highlights=[],sourceName='',createdAt=new Date().toISOString(),mapSettings=null,deferRender=false){
  if(record)history();
  const viewport=mapViewportSize();
  const width=Math.max(Math.min(300,Math.max(200,innerWidth-24)),Math.min(1600,w||viewport.width));
@@ -3540,7 +3552,7 @@ const n={id:id??state.nextId++,md,x,y,width,mapWidth:width,mapHeight:height,type
   setCardColorTheme(n,e.target.value);
  };
  el.querySelector("[data-font]").onchange=e=>{history();applyCardFont(n,e.target.value);save()};
- el.querySelector("[data-size]").onchange=e=>{history();n.size=e.target.value;el.dataset.fontSize=n.size;el.querySelector(".cardbody").style.setProperty("--card-font-scale",String(Number(n.size)/100));syncMapAppearance(n);if(readingScrollCard===n.el)refreshReadingScroll(n);save()};
+ el.querySelector("[data-size]").onchange=e=>{history();n.size=normalizeCardSize(e.target.value);el.dataset.fontSize=n.size;setDefaultCardSize(n.size);el.querySelector(".cardbody").style.setProperty("--card-font-scale",String(Number(n.size)/100));syncMapAppearance(n);if(readingScrollCard===n.el)refreshReadingScroll(n);save()};
  el.querySelectorAll(".resize").forEach(r=>r.onpointerdown=e=>{if(e.button===0)startResize(e,n,r.dataset.side)});
  if(deferRender){
   n.mapDeferred=true;
@@ -4141,7 +4153,7 @@ function applyEditor(type=state.editorMode){
   const size=mapViewportSize();
   const n=type==="map"
    ? makeMap(md,p.x-size.width/2,p.y-size.height/2,size.width,size.height,true,null,$("#mapColor").value,$("#mapFont").value)
-   : makeNote(md,p.x-300,p.y-150,600,true,null,$("#mapFont").value,"80",$("#mapColor").value,$("#mapFont").value);
+   : makeNote(md,p.x-300,p.y-150,600,true,null,$("#mapFont").value,newCardSize(),$("#mapColor").value,$("#mapFont").value);
   select(n);inserted=true;
  }
  closeEditor();
@@ -4477,7 +4489,7 @@ async function downloadCardPdf(n){
    title:cardMarkdownParts(n.md).title||sourceTitle(n)||"ConceptCards card",html:renderCardMarkdown(n.md,n.highlights),
    width:Math.max(300,Math.min(1600,n.el.offsetWidth||600)),
    font:normalizeCardFont(n.type==="map"?n.mapFont:n.font),fontStack:mapFontStack(n.type==="map"?n.mapFont:n.font),
-   size:String(n.size||"80"),theme:n.mapColor||"default",dark:document.body.classList.contains("dark")
+   size:String(n.size||newCardSize()),theme:n.mapColor||"default",dark:document.body.classList.contains("dark")
   });
  }catch(error){pdfWindow.close();alert("Could not export this card: "+error.message)}
  finally{button.disabled=false}
