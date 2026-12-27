@@ -8,7 +8,7 @@
    const clear=node=>{node.state.mapSide=0;if(!node.payload?.fold)for(const child of node.children||[])clear(child)};clear(root);
    return;
   }
-  const nodes=[],children=new Map(),sizes=new Map(),gap=map.options.spacingHorizontal||52,sibling=map.options.spacingVertical||14;
+  const nodes=[],children=new Map(),sizes=new Map(),gap=map.options.spacingHorizontal||100,sibling=map.options.spacingVertical||14;
   const measure=node=>{
    nodes.push(node);const list=node.payload?.fold?[]:node.children||[];children.set(node,list);
    const childSizes=list.map(measure),r=node.state.rect;

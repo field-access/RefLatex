@@ -104,7 +104,7 @@ const state={
  targetX:innerWidth/2,targetY:innerHeight/2,targetScale:1,
  notes:[],selected:null,nextId:1,
  hand:false,controlsVisible:true,pan:null,rightPan:null,resize:null,editId:null,editorMode:"note",
- spaceFocusStep:0,layoutMode:'compact',overviewActive:false,
+ spaceFocusStep:0,navFocusLevel:2,layoutMode:'compact',overviewActive:false,
  undo:[],redo:[],historyLock:false,raf:0,saveTimer:0,hideTimer:0,
 };
 const readingSession={cards:new Map(),rows:[]};
@@ -307,6 +307,7 @@ readingProgress.addEventListener('keydown',event=>{
  setReadingProgress(event.key==='Home'?0:event.key==='End'?1:Math.max(0,Math.min(1,progress+(event.key==='ArrowUp'?-.02:event.key==='ArrowDown'?.02:event.key==='PageUp'?-.12:.12))));
 });
 world.addEventListener('scroll',event=>{
+ window.ConceptReadAloud?.refreshOverlay();
  const scroll=readingScrollContext();
  if(scroll&&event.target===scroll.body){updateReadingProgress();syncCardScrollbar(scroll.n)}
 },true);
@@ -491,6 +492,9 @@ const ICON_PATHS={
  open:'<path d="M4 8V5h6l2 3h7a1 1 0 0 1 1 1v2M4 20l2-9h15l-2 9H4Z"/>',
  fullscreen:'<path d="M9 4H4v5m11-5h5v5M4 15v5h5m11-5v5h-5"/>',
  close:'<path d="m6 6 12 12M18 6 6 18"/>',
+ readAloud:'<path d="M11 5 6 9H3v6h3l5 4V5ZM15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13"/>',
+ play:'<path d="M7 4l13 8-13 8V4Z"/>',
+ pause:'<path d="M8 4v16M16 4v16"/>',
  map:'<rect x="4" y="9" width="5" height="6" rx="1"/><path d="M9 12h4M13 6v12m0-12h3m-3 12h3"/><rect x="16" y="4" width="4" height="4" rx="1"/><rect x="16" y="16" width="4" height="4" rx="1"/>',
  file:'<path d="M14 4H6v16h12V8l-4-4Zm0 0v4h4M9 12h6m-6 4h6"/>',
  mapOpen:'<path d="m3 6 6-3 6 3 6-3v15l-6 3-6-3-6 3zM9 3v15m6-12v15"/><path d="M17 4h4v4m0-4-5 5"/>',
@@ -516,6 +520,7 @@ const ICON_PATHS={
  grip:'<path d="M9 6h.01M15 6h.01M9 12h.01M15 12h.01M9 18h.01M15 18h.01"/>'
 };
 const ICONS=Object.fromEntries(Object.entries(ICON_PATHS).map(([name,paths])=>[name,`<svg class="icon" viewBox="0 0 24 24" aria-hidden="true">${paths}</svg>`]));
+window.ConceptCardIcons={play:ICONS.play,pause:ICONS.pause};
 // Static controls and generated card controls use the same local icon set.
 for(const [id,name] of Object.entries({new:'plus',hand:'zoom',center:'center',arrange:'arrange',background:'background',theme:'moon',saveCanvas:'save',openCanvas:'open',full:'fullscreen',toggleIndex:'sidebar',help:'help',settings:'settings',closeIndex:'collapse',minus:'minus',plus:'plus',close:'close',edit:'edit',duplicate:'duplicate',copy:'copy',remove:'delete',edge:'sidebar'})){
  const svg=document.getElementById(id)?.querySelector('svg');
@@ -615,6 +620,8 @@ function setCardActionIcons(el,type){
   pdfButton.onclick=()=>downloadCardPdf(state.notes.find(n=>n.el===el));
  }
  setButtonIcon(pdfButton,"fileDown","Save card as PDF");
+ setButtonIcon(el.querySelector("[data-read-aloud]"),"readAloud","Read aloud (L)");
+ el.querySelector("[data-read-aloud]").onclick=()=>readCardAloud(state.notes.find(n=>n.el===el),true);
  setButtonIcon(el.querySelector("[data-edit]"),"pencilLine","Edit card (E)");
  setButtonIcon(el.querySelector("[data-delete]"),"trash2",type==="map"?"Delete map (Delete)":"Delete card (Delete)");
  el.querySelector('[data-map-color]').title='Color presets (Shift+C cycles presets)';
@@ -1013,7 +1020,11 @@ const READING_PRESETS={
  editorial:{font:'lora',codeFont:'mono-code',fontWeight:500,headingWeight:700,letterSpacing:.025,lineHeight:1.6,paragraphGap:.8,sectionGap:1.2,codeLineHeight:1.55},
  compact:{font:'dm-sans',codeFont:'mono',fontWeight:400,headingWeight:700,letterSpacing:-.01,lineHeight:1.35,paragraphGap:.35,sectionGap:.65,codeLineHeight:1.35},
  poetic:{font:'alegreya',codeFont:'mono-fira',fontWeight:300,headingWeight:600,letterSpacing:.03,lineHeight:1.85,paragraphGap:1.1,sectionGap:1.45,codeLineHeight:1.7},
- studio:{font:'mono-code',codeFont:'mono-code',fontWeight:400,headingWeight:700,letterSpacing:-.005,lineHeight:1.45,paragraphGap:.55,sectionGap:.9,codeLineHeight:1.45}
+ studio:{font:'mono-code',codeFont:'mono-code',fontWeight:400,headingWeight:700,letterSpacing:-.005,lineHeight:1.45,paragraphGap:.55,sectionGap:.9,codeLineHeight:1.45},
+ slab:{font:'slab',codeFont:'mono-cascadia-code',fontWeight:400,headingWeight:700,letterSpacing:0,lineHeight:1.5,paragraphGap:.65,sectionGap:1,codeLineHeight:1.5},
+ playful:{font:'comic-neue',codeFont:'mono',fontWeight:400,headingWeight:700,letterSpacing:.005,lineHeight:1.6,paragraphGap:.7,sectionGap:1.05,codeLineHeight:1.55},
+ handwritten:{font:'hand-kalam',codeFont:'mono-fira',fontWeight:400,headingWeight:700,letterSpacing:.01,lineHeight:1.65,paragraphGap:.75,sectionGap:1.1,codeLineHeight:1.6},
+ codebook:{font:'mono-fira',codeFont:'mono-cascadia-code',fontWeight:400,headingWeight:700,letterSpacing:-.01,lineHeight:1.4,paragraphGap:.45,sectionGap:.8,codeLineHeight:1.4}
 };
 function activeReadingPreset(){
  for(const [name,preset] of Object.entries(READING_PRESETS)){
@@ -1666,7 +1677,7 @@ function markmapOptions(n){
   // Separate adjacent branches while keeping the main limbs legible.
   lineWidth:node=>depth(node)===1?3:depth(node)===2?2:1.5,
   style:id=>`#${id} .markmap-link{stroke-linecap:round;stroke-linejoin:round}`,
-  duration:350,maxWidth:n.mapSettings?.wrapWidth||240,spacingVertical:defaultMapSpacing,spacingHorizontal:52
+  duration:350,maxWidth:n.mapSettings?.wrapWidth||240,spacingVertical:defaultMapSpacing,spacingHorizontal:100
  };
 }
 function normalizeMapSettings(value){
@@ -2164,6 +2175,7 @@ function apply(){
  world.style.transform=`translate(${state.x}px,${state.y}px) scale(${state.scale})`;
  const uiScale=String(Math.max(.35,Math.min(2.5,1/state.scale)));
  if(document.documentElement.style.getPropertyValue('--ui-inverse-scale')!==uiScale)document.documentElement.style.setProperty('--ui-inverse-scale',uiScale);
+ window.ConceptReadAloud?.setScale(state.scale);
  updateReadingProgress();
  const label=String(Math.round(state.scale*1000)/10);
  if(label!==lastZoomLabel){
@@ -3176,7 +3188,7 @@ function rememberCardView(n){
 function select(n){
  if(state.selected===n&&(!n||n.el.classList.contains("selected"))){if(n?.type==='map'&&n.mapDeferred)ensureMapRendered(n);return}
  if(state.selected!==n)rememberCardView(state.selected);
- if(state.selected!==n){state.spaceFocusStep=0;clearReadingScroll()}
+ if(state.selected!==n){state.spaceFocusStep=0;clearReadingScroll();if(window.ConceptReadAloud?.currentCard()&&window.ConceptReadAloud?.currentCard()!==n)stopReadingAloud()}
 
  state.selected?.el.classList.remove("selected");
  state.selected=n;if(n){
@@ -3421,7 +3433,7 @@ const n={id:id??state.nextId++,md,x,y,font:normalizeCardFont(font),size:normaliz
  state.nextId=Math.max(state.nextId,n.id+1);
  const el=document.createElement("article");
  el.className="card";el.style.left=x+"px";el.style.top=y+"px";el.style.width=width+"px";
- el.innerHTML=`<div class="cardbar"><div class="map-title"></div><time class="card-timestamp"></time></div><div class="cardactions"><button type="button" data-view></button><button type="button" data-card-color-button aria-label="Choose card color" title="Custom card color"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M12 4a8 8 0 0 1 0 16Z"/></svg></button><input type="color" data-card-color hidden aria-label="Card color"><select data-map-color aria-label="Color presets" title="Color presets"><option value="default">Default</option><option value="purple">Amethyst</option><option value="warm">Terracotta</option><option value="ocean">Ocean</option><option value="forest">Forest</option><option value="sunset">Sunset</option><option value="slate">Slate</option></select><select data-font aria-label="Font" title="Font (V)"><option value="serif">Serif</option><option value="sans">Sans</option><option value="mono">Mono</option><option value="slab">Slab</option><option value="humanist">Humanist</option><option value="rounded">Rounded</option><option value="editorial">Editorial</option><option value="hand">Handwritten</option><option value="hand-soft">Hand Soft</option><option value="hand-bold">Hand Bold</option><option value="hand-marker">Hand Marker</option><option value="hand-script">Hand Script</option></select><select data-size aria-label="Card font size" title="Card font size"><option value="50">50%</option><option value="60">60%</option><option value="70">70%</option><option value="80">80%</option><option value="90">90%</option><option value="100">100%</option><option value="110">110%</option><option value="125">125%</option><option value="140">140%</option><option value="160">160%</option></select><button data-map-open class="map-only"></button><button data-card-open></button><button data-edit></button><button data-delete></button></div>
+ el.innerHTML=`<div class="cardbar"><div class="map-title"></div><time class="card-timestamp"></time></div><div class="cardactions"><button type="button" data-view></button><button type="button" data-card-color-button aria-label="Choose card color" title="Custom card color"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M12 4a8 8 0 0 1 0 16Z"/></svg></button><input type="color" data-card-color hidden aria-label="Card color"><select data-map-color aria-label="Color presets" title="Color presets"><option value="default">Default</option><option value="purple">Amethyst</option><option value="warm">Terracotta</option><option value="ocean">Ocean</option><option value="forest">Forest</option><option value="sunset">Sunset</option><option value="slate">Slate</option></select><select data-font aria-label="Font" title="Font (V)"><option value="serif">Serif</option><option value="sans">Sans</option><option value="mono">Mono</option><option value="slab">Slab</option><option value="humanist">Humanist</option><option value="rounded">Rounded</option><option value="editorial">Editorial</option><option value="hand">Handwritten</option><option value="hand-soft">Hand Soft</option><option value="hand-bold">Hand Bold</option><option value="hand-marker">Hand Marker</option><option value="hand-script">Hand Script</option></select><select data-size aria-label="Card font size" title="Card font size"><option value="50">50%</option><option value="60">60%</option><option value="70">70%</option><option value="80">80%</option><option value="90">90%</option><option value="100">100%</option><option value="110">110%</option><option value="125">125%</option><option value="140">140%</option><option value="160">160%</option></select><button data-map-open class="map-only"></button><button data-card-open></button><button data-read-aloud aria-label="Read aloud (L)" title="Read aloud (L)"></button><button data-edit></button><button data-delete></button></div>
  <div class="resize right" data-side="right"></div><div class="resize bottom" data-side="bottom" title="Resize map height"></div>
  <div class="cardbody">${renderCardMarkdown(n.md,n.highlights)}</div><div class="card-scrollbar" aria-hidden="true"><div class="card-scrollbar-thumb"></div></div><div class="card-scrollbar-h" aria-hidden="true"><div class="card-scrollbar-thumb"></div></div>`;
  setCardActionIcons(el,"note");
@@ -3491,7 +3503,7 @@ const n={id:id??state.nextId++,md,x,y,width,mapWidth:width,mapHeight:height,type
  el.dataset.mapColor=n.mapColor;
  applyMapFont(n);
  el.dataset.font=n.font;
- el.innerHTML=`<div class="cardbar"><div class="map-title"></div><time class="card-timestamp"></time></div><div class="cardactions"><button type="button" data-view></button><button type="button" data-card-color-button aria-label="Choose card color" title="Custom card color"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M12 4a8 8 0 0 1 0 16Z"/></svg></button><input type="color" data-card-color hidden aria-label="Card color"><select data-map-color aria-label="Color presets" title="Color presets"><option value="default">Default</option><option value="purple">Amethyst</option><option value="warm">Terracotta</option><option value="ocean">Ocean</option><option value="forest">Forest</option><option value="sunset">Sunset</option><option value="slate">Slate</option></select><select data-font aria-label="Font" title="Font (V)"><option value="serif">Serif</option><option value="sans">Sans</option><option value="mono">Mono</option></select><select data-size aria-label="Card font size" title="Card font size (1–9, 0)"><option value="50">50%</option><option value="60">60%</option><option value="70">70%</option><option value="80">80%</option><option value="90">90%</option><option value="100">100%</option><option value="110">110%</option><option value="125">125%</option><option value="140">140%</option><option value="160">160%</option></select><button data-map-open></button><button data-card-open></button><button data-edit></button><button data-delete></button></div><div class="resize right" data-side="right"></div><div class="resize bottom" data-side="bottom" title="Resize map height"></div><div class="cardbody"><div class="map-loading">Rendering mind map…</div></div>`;
+ el.innerHTML=`<div class="cardbar"><div class="map-title"></div><time class="card-timestamp"></time></div><div class="cardactions"><button type="button" data-view></button><button type="button" data-card-color-button aria-label="Choose card color" title="Custom card color"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M12 4a8 8 0 0 1 0 16Z"/></svg></button><input type="color" data-card-color hidden aria-label="Card color"><select data-map-color aria-label="Color presets" title="Color presets"><option value="default">Default</option><option value="purple">Amethyst</option><option value="warm">Terracotta</option><option value="ocean">Ocean</option><option value="forest">Forest</option><option value="sunset">Sunset</option><option value="slate">Slate</option></select><select data-font aria-label="Font" title="Font (V)"><option value="serif">Serif</option><option value="sans">Sans</option><option value="mono">Mono</option></select><select data-size aria-label="Card font size" title="Card font size (1–9, 0)"><option value="50">50%</option><option value="60">60%</option><option value="70">70%</option><option value="80">80%</option><option value="90">90%</option><option value="100">100%</option><option value="110">110%</option><option value="125">125%</option><option value="140">140%</option><option value="160">160%</option></select><button data-map-open></button><button data-card-open></button><button data-read-aloud aria-label="Read aloud (L)" title="Read aloud (L)"></button><button data-edit></button><button data-delete></button></div><div class="resize right" data-side="right"></div><div class="resize bottom" data-side="bottom" title="Resize map height"></div><div class="cardbody"><div class="map-loading">Rendering mind map…</div></div>`;
  setCardActionIcons(el,"map");
  n.el=el;applyCardFont(n,n.font);updateCardHeading(n);world.appendChild(el);state.notes.push(n);readingSession.rows=[];
  setColorPreset(el.querySelector("[data-map-color]"),n.mapColor);el.querySelector("[data-card-color]").value=cardColorValue(n.mapColor);el.querySelector("[data-card-color]").onchange=e=>setCardColorTheme(n,e.target.value);el.querySelector("[data-card-color-button]").onclick=e=>openCardColorPicker(n,e.currentTarget);
@@ -3875,6 +3887,14 @@ for(const [color,label] of Object.entries(highlightColors)){
  button.className='highlight-swatch';button.title=label+' highlight';button.setAttribute('aria-label',label+' highlight');
  textHighlighter.append(button);
 }
+const speakSelection=document.createElement('button');speakSelection.type='button';speakSelection.className='highlight-speak';speakSelection.innerHTML=ICONS.readAloud;speakSelection.title='Read aloud from this selection (L)';speakSelection.setAttribute('aria-label','Read aloud from selection');
+speakSelection.onclick=()=>{
+ const n=textHighlighter.card;if(!n)return;
+ const offset=textHighlighter.sourceRange?.start||0;
+ hideTextHighlighter();getSelection()?.removeAllRanges();
+ window.ConceptReadAloud?.toggleCard(n,true,offset);
+};
+textHighlighter.append(speakSelection);
 const clearHighlight=document.createElement('button');clearHighlight.type='button';clearHighlight.className='highlight-clear';clearHighlight.innerHTML=ICONS.close;clearHighlight.title='Remove highlight (Backspace)';clearHighlight.setAttribute('aria-label','Remove highlight');textHighlighter.append(clearHighlight);
 document.body.append(textHighlighter);
 textHighlighter.addEventListener('pointerdown',e=>e.preventDefault());
@@ -3922,7 +3942,7 @@ document.addEventListener('selectionchange',()=>{
 });
 textHighlighter.addEventListener('keydown',e=>{
  e.stopPropagation();
- if(e.key==='Escape')hideTextHighlighter();
+ if(e.key==='Escape'){hideTextHighlighter();if(window.ConceptReadAloud?.currentCard())stopReadingAloud()}
  if(e.key==='Backspace'&&!e.ctrlKey&&!e.metaKey&&!e.altKey&&!e.shiftKey&&clearSelectedTextHighlight())e.preventDefault();
 });
 // Map node text is reordered and whitespace-collapsed relative to Markdown,
@@ -4120,6 +4140,16 @@ function applyEditor(type=state.editorMode){
  if(inserted)scheduleArrange();
  save()
 }
+function windowBackgroundHtml(){
+ const bg=canvas.dataset.background||"light";
+ const url=file=>escapeHtml(new URL(file,location.href).href);
+ const css=bg==="custom"?`body{background:${customBackgroundColor}}`
+  :bg==="sun"?`body{background:#eee5dc url("${url('./assets/backgrounds/sun.webp')}") center/cover no-repeat}body.dark{background:#0c1423 url("${url('./assets/backgrounds/moon.webp')}") center/cover no-repeat}`
+  :bg==="ocean"?`body{background:#132935 url("${url('./assets/backgrounds/ocean.webp')}") center/cover no-repeat}`
+  :bg==="village"?`body{background:#e8dfc9 url("${url('./assets/backgrounds/village-paper.webp')}") repeat}`
+  :"";
+ return {attr:`data-background="${escapeHtml(bg)}"`,css:`<style>${css}</style>`};
+}
 function openMapTab(n){
   const payload=JSON.stringify(prepareMarkmapMarkdown(n.md)).replace(/</g,"\\u003c");
   const title=escapeHtml((n.md.match(/^#\s+(.+)$/m)||[])[1]||sourceTitle(n)||"ConceptCards mind map");
@@ -4134,7 +4164,11 @@ function openMapTab(n){
   const colorPayload=JSON.stringify(colors);
   const highlightPayload=JSON.stringify(n.highlights||[]).replace(/</g,"\\u003c");
   const highlightScript=escapeHtml(new URL("text-highlights.js",location.href).href);
-  const html=`<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${title}</title><link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>${fontLink}<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.22/dist/katex.min.css"><link rel="stylesheet" href="${stylesheet}"><style>:root{${readingStyleText()}}html,body{height:100%;margin:0}.card.map-window{position:fixed;inset:0;width:100%;height:100%;min-width:0;max-width:none;min-height:0;border:0;border-radius:0}.map-window .cardbody{height:100%;padding:0}.map-window .map-pane{height:100%;background:transparent}.map-window .map-pane>svg{width:100%;height:100%}</style></head><body class="${darkMode?"dark":""}"><article class="card map-card map-window" data-map-color="${theme}" data-custom-color="${/^#[0-9a-f]{6}$/i.test(theme)}" data-font="${normalizeCardFont(n.mapFont)}" data-map-style="${n.mapSettings?.style||'classic'}" data-font-size="${size}" style="${customColorStyle(theme)}--card-font-family:${escapeHtml(fontStack)};--map-font-family:${escapeHtml(fontStack)}"><div class="cardbody"><div class="map-pane"><svg id="map"></svg></div></div></article><script src="https://cdn.jsdelivr.net/npm/d3@7"><\/script><script src="https://cdn.jsdelivr.net/npm/katex@0.16.22/dist/katex.min.js"><\/script><script src="https://cdn.jsdelivr.net/npm/markmap-lib@0.18.12"><\/script><script src="https://cdn.jsdelivr.net/npm/markmap-view@0.18.12"><\/script><script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.12.0/highlight.min.js"><\/script><script src="${highlightScript}"><\/script><script src="${escapeHtml(new URL('markmap-layouts.js',location.href).href)}"><\/script><script>const md=${payload};const colors=${colorPayload};${mapBranchIndex.toString()};${mapBranchColor.toString()};const highlights=${highlightPayload};const root=new markmap.Transformer().transform(md).root;const depth=node=>node.state?.depth||0;const svg=document.querySelector("#map");const map=markmap.Markmap.create(svg,{autoFit:false,duration:350,maxWidth:${n.mapSettings?.wrapWidth||240},spacingHorizontal:52,spacingVertical:${defaultMapSpacing},...(colors?{color:node=>mapBranchColor(node,colors)}:{}),lineWidth:node=>depth(node)===1?3:depth(node)===2?2:1.5,style:id=>"#"+id+" .markmap-link{stroke-linecap:round;stroke-linejoin:round}"});${enableMapLineWeights.toString()};enableMapLineWeights(svg,map);ConceptMarkmapLayouts.install(map,()=>(${JSON.stringify(n.mapSettings||{})}));${createWheelInputState.toString()};const wheelInput=createWheelInputState();${isTouchpadPinch.toString()};${wheelZoomSensitivity.toString()};${enableMapCameraFrames.toString()};let mapNavigation={drag:1};try{mapNavigation=JSON.parse(localStorage.getItem("reflatex-navigation")||"{}")}catch{}enableMapCameraFrames(svg,map,mapNavigation);${enableMapLocalFit.toString()};enableMapLocalFit(svg,map);(async()=>{await document.fonts.ready;await map.setData(root);svg.querySelectorAll("pre code").forEach(code=>{if(window.hljs){try{hljs.highlightElement(code)}catch{}}});ConceptTextHighlights.paint(document.querySelector(".map-pane"),highlights);await map.fit()})().catch(error=>{document.querySelector(".map-pane").textContent="Could not render this map: "+error.message});<\/script></body></html>`;
+  const winBg=windowBackgroundHtml();
+  const dataPayload=n.mapInstance?.state?.data?JSON.stringify(n.mapInstance.state.data).replace(/</g,"\\u003c"):"null";
+  const cam=window.d3&&n.mapInstance?.svg?.node()?d3.zoomTransform(n.mapInstance.svg.node()):null;
+  const initialTransform=cam&&cam.k>0?JSON.stringify({x:cam.x,y:cam.y,k:cam.k}):"null";
+  const html=`<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${title}</title><link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>${fontLink}<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.22/dist/katex.min.css"><link rel="stylesheet" href="${stylesheet}">${winBg.css}<style>:root{${readingStyleText()}}html,body{height:100%;margin:0}.card.map-window{position:fixed;inset:0;width:100%;height:100%;min-width:0;max-width:none;min-height:0;border:0;border-radius:0}.map-window .cardbody{height:100%;padding:0}.map-window .map-pane{height:100%;background:transparent}.map-window .map-pane>svg{width:100%;height:100%}</style></head><body class="${darkMode?"dark":""}" ${winBg.attr}><article class="card map-card map-window" data-map-color="${theme}" data-custom-color="${/^#[0-9a-f]{6}$/i.test(theme)}" data-font="${normalizeCardFont(n.mapFont)}" data-map-style="${n.mapSettings?.style||'classic'}" data-font-size="${size}" style="${customColorStyle(theme)}--card-font-family:${escapeHtml(fontStack)};--map-font-family:${escapeHtml(fontStack)}"><div class="cardbody"><div class="map-pane"><svg id="map"></svg></div></div></article><script src="https://cdn.jsdelivr.net/npm/d3@7"><\/script><script src="https://cdn.jsdelivr.net/npm/katex@0.16.22/dist/katex.min.js"><\/script><script src="https://cdn.jsdelivr.net/npm/markmap-lib@0.18.12"><\/script><script src="https://cdn.jsdelivr.net/npm/markmap-view@0.18.12"><\/script><script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.12.0/highlight.min.js"><\/script><script src="${highlightScript}"><\/script><script src="${escapeHtml(new URL('markmap-layouts.js',location.href).href)}"><\/script><script>const md=${payload};const colors=${colorPayload};${mapBranchIndex.toString()};${mapBranchColor.toString()};const highlights=${highlightPayload};const root=${dataPayload}||new markmap.Transformer().transform(md).root;const initialTransform=${initialTransform};const depth=node=>node.state?.depth||0;const svg=document.querySelector("#map");const map=markmap.Markmap.create(svg,{autoFit:false,duration:350,maxWidth:${n.mapSettings?.wrapWidth||240},spacingHorizontal:100,spacingVertical:${defaultMapSpacing},...(colors?{color:node=>mapBranchColor(node,colors)}:{}),lineWidth:node=>depth(node)===1?3:depth(node)===2?2:1.5,style:id=>"#"+id+" .markmap-link{stroke-linecap:round;stroke-linejoin:round}"});${enableMapLineWeights.toString()};enableMapLineWeights(svg,map);ConceptMarkmapLayouts.install(map,()=>(${JSON.stringify(n.mapSettings||{})}));${createWheelInputState.toString()};const wheelInput=createWheelInputState();${isTouchpadPinch.toString()};${wheelZoomSensitivity.toString()};${enableMapCameraFrames.toString()};let mapNavigation={drag:1};try{mapNavigation=JSON.parse(localStorage.getItem("reflatex-navigation")||"{}")}catch{}enableMapCameraFrames(svg,map,mapNavigation);${enableMapLocalFit.toString()};enableMapLocalFit(svg,map);(async()=>{await document.fonts.ready;await map.setData(root);svg.querySelectorAll("pre code").forEach(code=>{if(window.hljs){try{hljs.highlightElement(code)}catch{}}});ConceptTextHighlights.paint(document.querySelector(".map-pane"),highlights);if(initialTransform){const t=d3.zoomIdentity.translate(initialTransform.x,initialTransform.y).scale(initialTransform.k);d3.select(svg).call(map.zoom.transform,t)}else await map.fit()})().catch(error=>{document.querySelector(".map-pane").textContent="Could not render this map: "+error.message});<\/script></body></html>`;
   const tab=window.open();if(!tab){alert("Allow pop-ups to open this mind map.");return}
   tab.document.write(html);tab.document.close();
 }
@@ -4174,6 +4208,10 @@ async function copyNote(){
  if(!state.selected)return;
  try{await navigator.clipboard.writeText(state.selected.md)}catch{}
 }
+// Read aloud lives in read-aloud.js; app.js exposes thin shortcuts.
+function readableSpeechText(md){return window.ConceptReadAloud?.readableSpeechText(md)||""}
+function stopReadingAloud(){window.ConceptReadAloud?.stop()}
+function readCardAloud(n=state.selected,showPopup=false){window.ConceptReadAloud?.toggleCard(n,showPopup)}
 function duplicate(){
  if(!state.selected)return;
  const n=state.selected;
@@ -4534,6 +4572,7 @@ async function focusSelected(mode="readable",options={}){
   if(n.type==="map")mode="fit";
   state.overviewActive=false;
   state.spaceFocusStep=mode==="fit"?1:2;
+  state.navFocusLevel=state.spaceFocusStep;
   if(mode!=="readable"||n.type==="map")clearReadingScroll();
   const fitMap=n.type==="map"&&mode==="fit";
 
@@ -4578,6 +4617,7 @@ async function focusSelected(mode="readable",options={}){
   const widthScale=availableWidth/r.w;
   if(mode==="fit"){
     const fitScale=clampScale(Math.min(widthScale,availableHeight/r.h));
+    state.navFocusScale=fitScale;
     const cameraX=centerX-worldCenterX*fitScale;
     const cameraY=centerY-worldCenterY*fitScale;
     if(fitMap){
@@ -4599,6 +4639,7 @@ async function focusSelected(mode="readable",options={}){
   }
   const fitScale=n.type==="map"?Math.min(widthScale,availableHeight/r.h):widthScale;
   const targetScale=clampScale(Math.min(2,fitScale));
+  state.navFocusScale=targetScale;
 
   moveTo(
     centerX-worldCenterX*targetScale,
@@ -4633,7 +4674,9 @@ function openCardTab(n){
   .map(link=>`<link rel="stylesheet" href="${escapeHtml(link.href)}">`).join("");
  const dark=document.body.classList.contains("dark");
  const width=Math.max(300,Math.min(1600,n.el.offsetWidth||600));
- const html=`<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${title}</title><link rel="stylesheet" href="${stylesheet}">${supportingStyles}${fontLink}<style>:root{${readingStyleText()}}html,body{height:auto;min-height:100%;margin:0}html{overflow-x:hidden;overflow-y:auto}body{min-height:100vh;display:grid;align-items:start;justify-items:center;padding:24px;box-sizing:border-box;overflow:visible;background:var(--canvas);color:var(--ink)}.card.card-window{min-width:0;position:relative;left:auto;top:auto;width:min(${width}px,calc(100vw - 48px));max-width:100%;max-height:none;overflow:visible;box-sizing:border-box}.card-window .cardbar{cursor:default}.card-window .cardactions,.card-window .resize{display:none!important}.card-window .cardbody{height:auto;max-height:none;overflow:visible}@media(max-width:600px){body{padding:12px}.card.card-window{width:100%}}</style></head><body class="${dark?"dark":""}"><article class="card card-window${heading?" has-title":""}" data-map-color="${theme}" data-custom-color="${/^#[0-9a-f]{6}$/i.test(theme)}" data-font="${font}" data-font-size="${size}" style="${customColorStyle(theme)}--card-font-family:${escapeHtml(fontStack)}">${titleHtml}<div class="cardbody">${renderCardMarkdown(n.md,n.highlights)}</div></article></body></html>`;
+ const winBg=windowBackgroundHtml(),body=n.el.querySelector(".cardbody");
+ const scrollTop=Math.round(body?.scrollTop||0),scrollLeft=Math.round(body?.scrollLeft||0);
+ const html=`<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${title}</title><link rel="stylesheet" href="${stylesheet}">${supportingStyles}${fontLink}${winBg.css}<style>:root{${readingStyleText()}}html,body{height:auto;min-height:100%;margin:0}html{overflow-x:hidden;overflow-y:auto}body{min-height:100vh;display:grid;align-items:start;justify-items:center;padding:24px;box-sizing:border-box;overflow:visible;background:var(--canvas);color:var(--ink)}.card.card-window{min-width:0;position:relative;left:auto;top:auto;width:min(${width}px,calc(100vw - 48px));max-width:100%;max-height:none;overflow:visible;box-sizing:border-box}.card-window .cardbar{cursor:default}.card-window .cardactions,.card-window .resize{display:none!important}.card-window .cardbody{height:auto;max-height:none;overflow:visible}@media(max-width:600px){body{padding:12px}.card.card-window{width:100%}}</style></head><body class="${dark?"dark":""}" ${winBg.attr}><article class="card card-window${heading?" has-title":""}" data-map-color="${theme}" data-custom-color="${/^#[0-9a-f]{6}$/i.test(theme)}" data-font="${font}" data-font-size="${size}" style="${customColorStyle(theme)}--card-font-family:${escapeHtml(fontStack)}">${titleHtml}<div class="cardbody">${renderCardMarkdown(n.md,n.highlights)}</div></article><script>const b=document.querySelector(".cardbody");b.scrollTop=${scrollTop};b.scrollLeft=${scrollLeft};</script></body></html>`;
  const tab=window.open();
  if(!tab){alert("Allow pop-ups to open this card.");return}
  tab.document.write(html);tab.document.close();
@@ -4652,10 +4695,25 @@ function cycleSelected(direction){
 
   const n=state.notes[index];
   if(n===state.selected)return;
-  select(n);
+  const level=state.navFocusLevel||(state.spaceFocusStep===1?1:2);
+  const scale=state.navFocusScale||state.scale;
+  const view=focusViewport(n),w=n.el.offsetWidth,h=cardNaturalHeight(n);
+  const x=view.left+view.width/2-(n.x+w/2)*scale;
+  const y=level===1||h*scale<=view.height
+   ? view.top+view.height/2-(n.y+h/2)*scale
+   : view.top-n.y*scale;
   const remembered=n.navigationView;
-  if(!remembered){focusSelected();return}
-  restoreCardNavigation(n,remembered);
+  select(n);
+  state.spaceFocusStep=level;state.navFocusLevel=level;
+  // Keep the exact Space-selected zoom level and focus geometry across cards.
+  moveTo(x,y,scale,true);
+  if(level===2&&n.type!=="map")ensureReadingScroll(n,scale);else clearReadingScroll();
+  const body=n.el.querySelector(".cardbody");
+  if(body){
+   body.scrollTop=Number.isFinite(remembered?.scrollTop)?remembered.scrollTop:0;
+   body.scrollLeft=remembered?.scrollLeft||0;
+  }
+  syncCardScrollbar(n);updateReadingProgress();
 }
 
 function cycleFont(direction=1){
@@ -4722,7 +4780,8 @@ function resizeSelectedWidth(direction){
 
 window.addEventListener("keydown",e=>{
  if(recoveryLoading){if(!((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='v'))e.preventDefault();return}
- if(e.key==='Escape')hideTextHighlighter();
+ if(e.key==='Escape'&&readAloud.popup&&!readAloud.popup.hidden&&document.activeElement===readAloud.popup.querySelector('[data-ra-voice]'))return;
+ if(e.key==='Escape'){hideTextHighlighter();if(window.ConceptReadAloud?.currentCard())stopReadingAloud()}
  if(!helpBackdrop.hidden){
    e.stopImmediatePropagation();
    if(e.key==="Escape"){e.preventDefault();closeHelp()}
@@ -4780,6 +4839,9 @@ window.addEventListener("keydown",e=>{
   * These mirror the visible buttons without interfering with card text input.
  */
  const key=e.key.toLowerCase();
+ if(!mod&&!e.altKey&&!e.shiftKey&&key==="l"&&!document.activeElement?.matches?.('input,textarea,select,[contenteditable="true"]')){
+  e.preventDefault();if(!e.repeat)readCardAloud();return;
+ }
  if(mod&&e.shiftKey&&!e.altKey&&key==='h'){
   e.preventDefault();if(!e.repeat)showTextHighlighter();return;
  }
