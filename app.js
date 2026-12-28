@@ -652,16 +652,11 @@ const CARD_FONTS=CARD_FONT_GROUPS.flatMap(([,fonts])=>fonts);
 const MAP_FONTS=CARD_FONTS.map(([value])=>value);
 let defaultFontPreference="poppins";
 function newCardFont(){return defaultFontPreference}
-// New cards default to 70% (shortcut 3); the last chosen size is remembered.
+// New and pasted cards use the Global settings default (70%, shortcut 3).
 const DEFAULT_CARD_SIZE="70";
 const CARD_SIZES=['50','60','70','80','90','100','110','125','140','160'];
 let defaultSizePreference=DEFAULT_CARD_SIZE;
 function newCardSize(){return defaultSizePreference}
-function setDefaultCardSize(size){
- const normalized=CARD_SIZES.includes(String(size))?String(size):DEFAULT_CARD_SIZE;
- defaultSizePreference=normalized;
- try{localStorage.setItem('reflatex-default-size',normalized)}catch{}
-}
 try{const saved=localStorage.getItem('reflatex-default-size');if(CARD_SIZES.includes(saved))defaultSizePreference=saved}catch{}
 let defaultThemePreference='slate';
 function newCardTheme(){return validCardColor(defaultThemePreference)?defaultThemePreference:randomCardTheme()}
@@ -977,6 +972,12 @@ defaultCardFont.addEventListener("change",()=>{
  defaultFontPreference=normalizeCardFont(defaultCardFont.value);
  try{localStorage.setItem("reflatex-default-font",defaultFontPreference)}catch{}
  ensureFontLoaded(defaultFontPreference);
+});
+const defaultCardSize=$("#defaultCardSize");
+defaultCardSize.value=defaultSizePreference;
+defaultCardSize.addEventListener("change",()=>{
+ defaultSizePreference=CARD_SIZES.includes(defaultCardSize.value)?defaultCardSize.value:DEFAULT_CARD_SIZE;
+ try{localStorage.setItem("reflatex-default-size",defaultSizePreference)}catch{}
 });
 const defaultCardTheme=$("#defaultCardTheme"),defaultCardThemeColor=$("#defaultCardThemeColor");
 try{const saved=localStorage.getItem('reflatex-default-theme');if(validCardColor(saved))defaultThemePreference=saved==='default'?'slate':saved;else if(saved==='random')defaultThemePreference='slate'}catch{}
@@ -1691,7 +1692,7 @@ function markmapOptions(n){
   // Separate adjacent branches while keeping the main limbs legible.
   lineWidth:node=>depth(node)===1?3:depth(node)===2?2:1.5,
   style:id=>`#${id} .markmap-link{stroke-linecap:round;stroke-linejoin:round}`,
-  duration:350,maxWidth:n.mapSettings?.wrapWidth||240,spacingVertical:defaultMapSpacing,spacingHorizontal:52
+  duration:350,maxWidth:n.mapSettings?.wrapWidth||240,spacingVertical:defaultMapSpacing,spacingHorizontal:80
  };
 }
 function normalizeMapSettings(value){
@@ -3492,7 +3493,6 @@ const n={id:id??state.nextId++,md,x,y,font:normalizeCardFont(font),size:normaliz
  el.querySelector("[data-font]").onfocus=()=>select(n);
  el.querySelector("[data-size]").onchange=e=>{
   history();n.size=normalizeCardSize(e.target.value);el.dataset.fontSize=n.size;
-  setDefaultCardSize(n.size);
   el.querySelector(".cardbody").style.setProperty("--card-font-scale",String(Number(n.size)/100));
   syncMapAppearance(n);
   if(readingScrollCard===n.el)refreshReadingScroll(n);
@@ -3552,7 +3552,7 @@ const n={id:id??state.nextId++,md,x,y,width,mapWidth:width,mapHeight:height,type
   setCardColorTheme(n,e.target.value);
  };
  el.querySelector("[data-font]").onchange=e=>{history();applyCardFont(n,e.target.value);save()};
- el.querySelector("[data-size]").onchange=e=>{history();n.size=normalizeCardSize(e.target.value);el.dataset.fontSize=n.size;setDefaultCardSize(n.size);el.querySelector(".cardbody").style.setProperty("--card-font-scale",String(Number(n.size)/100));syncMapAppearance(n);if(readingScrollCard===n.el)refreshReadingScroll(n);save()};
+ el.querySelector("[data-size]").onchange=e=>{history();n.size=normalizeCardSize(e.target.value);el.dataset.fontSize=n.size;el.querySelector(".cardbody").style.setProperty("--card-font-scale",String(Number(n.size)/100));syncMapAppearance(n);if(readingScrollCard===n.el)refreshReadingScroll(n);save()};
  el.querySelectorAll(".resize").forEach(r=>r.onpointerdown=e=>{if(e.button===0)startResize(e,n,r.dataset.side)});
  if(deferRender){
   n.mapDeferred=true;
@@ -4188,7 +4188,7 @@ function openMapTab(n){
   const dataPayload=n.mapInstance?.state?.data?JSON.stringify(n.mapInstance.state.data).replace(/</g,"\\u003c"):"null";
   const cam=window.d3&&n.mapInstance?.svg?.node()?d3.zoomTransform(n.mapInstance.svg.node()):null;
   const initialTransform=cam&&cam.k>0?JSON.stringify({x:cam.x,y:cam.y,k:cam.k}):"null";
-  const html=`<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${title}</title><link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>${fontLink}<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.22/dist/katex.min.css"><link rel="stylesheet" href="${stylesheet}">${winBg.css}<style>:root{${readingStyleText()}}html,body{height:100%;margin:0}.card.map-window{position:fixed;inset:0;width:100%;height:100%;min-width:0;max-width:none;min-height:0;border:0;border-radius:0}.map-window .cardbody{height:100%;padding:0}.map-window .map-pane{height:100%;background:transparent}.map-window .map-pane>svg{width:100%;height:100%}</style></head><body class="${darkMode?"dark":""}" ${winBg.attr}><article class="card map-card map-window" data-map-color="${theme}" data-custom-color="${/^#[0-9a-f]{6}$/i.test(theme)}" data-font="${normalizeCardFont(n.mapFont)}" data-map-style="${n.mapSettings?.style||'classic'}" data-font-size="${size}" style="${customColorStyle(theme)}--card-font-family:${escapeHtml(fontStack)};--map-font-family:${escapeHtml(fontStack)}"><div class="cardbody"><div class="map-pane"><svg id="map"></svg></div></div></article><script src="https://cdn.jsdelivr.net/npm/d3@7"><\/script><script src="https://cdn.jsdelivr.net/npm/katex@0.16.22/dist/katex.min.js"><\/script><script src="https://cdn.jsdelivr.net/npm/markmap-lib@0.18.12"><\/script><script src="https://cdn.jsdelivr.net/npm/markmap-view@0.18.12"><\/script><script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.12.0/highlight.min.js"><\/script><script src="${highlightScript}"><\/script><script src="${escapeHtml(new URL('markmap-layouts.js',location.href).href)}"><\/script><script>const md=${payload};const colors=${colorPayload};${mapBranchIndex.toString()};${mapBranchColor.toString()};const highlights=${highlightPayload};const root=${dataPayload}||new markmap.Transformer().transform(md).root;const initialTransform=${initialTransform};const depth=node=>node.state?.depth||0;const svg=document.querySelector("#map");const map=markmap.Markmap.create(svg,{autoFit:false,duration:350,maxWidth:${n.mapSettings?.wrapWidth||240},spacingHorizontal:52,spacingVertical:${defaultMapSpacing},...(colors?{color:node=>mapBranchColor(node,colors)}:{}),lineWidth:node=>depth(node)===1?3:depth(node)===2?2:1.5,style:id=>"#"+id+" .markmap-link{stroke-linecap:round;stroke-linejoin:round}"});${enableMapLineWeights.toString()};enableMapLineWeights(svg,map);ConceptMarkmapLayouts.install(map,()=>(${JSON.stringify(n.mapSettings||{})}));${createWheelInputState.toString()};const wheelInput=createWheelInputState();${isTouchpadPinch.toString()};${wheelZoomSensitivity.toString()};${enableMapCameraFrames.toString()};let mapNavigation={drag:1};try{mapNavigation=JSON.parse(localStorage.getItem("reflatex-navigation")||"{}")}catch{}enableMapCameraFrames(svg,map,mapNavigation);${enableMapLocalFit.toString()};enableMapLocalFit(svg,map);(async()=>{await document.fonts.ready;await map.setData(root);svg.querySelectorAll("pre code").forEach(code=>{if(window.hljs){try{hljs.highlightElement(code)}catch{}}});ConceptTextHighlights.paint(document.querySelector(".map-pane"),highlights);if(initialTransform){const t=d3.zoomIdentity.translate(initialTransform.x,initialTransform.y).scale(initialTransform.k);d3.select(svg).call(map.zoom.transform,t)}else await map.fit()})().catch(error=>{document.querySelector(".map-pane").textContent="Could not render this map: "+error.message});<\/script></body></html>`;
+  const html=`<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${title}</title><link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>${fontLink}<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.22/dist/katex.min.css"><link rel="stylesheet" href="${stylesheet}">${winBg.css}<style>:root{${readingStyleText()}}html,body{height:100%;margin:0}.card.map-window{position:fixed;inset:0;width:100%;height:100%;min-width:0;max-width:none;min-height:0;border:0;border-radius:0}.map-window .cardbody{height:100%;padding:0}.map-window .map-pane{height:100%;background:transparent}.map-window .map-pane>svg{width:100%;height:100%}</style></head><body class="${darkMode?"dark":""}" ${winBg.attr}><article class="card map-card map-window" data-map-color="${theme}" data-custom-color="${/^#[0-9a-f]{6}$/i.test(theme)}" data-font="${normalizeCardFont(n.mapFont)}" data-map-style="${n.mapSettings?.style||'classic'}" data-font-size="${size}" style="${customColorStyle(theme)}--card-font-family:${escapeHtml(fontStack)};--map-font-family:${escapeHtml(fontStack)}"><div class="cardbody"><div class="map-pane"><svg id="map"></svg></div></div></article><script src="https://cdn.jsdelivr.net/npm/d3@7"><\/script><script src="https://cdn.jsdelivr.net/npm/katex@0.16.22/dist/katex.min.js"><\/script><script src="https://cdn.jsdelivr.net/npm/markmap-lib@0.18.12"><\/script><script src="https://cdn.jsdelivr.net/npm/markmap-view@0.18.12"><\/script><script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.12.0/highlight.min.js"><\/script><script src="${highlightScript}"><\/script><script src="${escapeHtml(new URL('markmap-layouts.js',location.href).href)}"><\/script><script>const md=${payload};const colors=${colorPayload};${mapBranchIndex.toString()};${mapBranchColor.toString()};const highlights=${highlightPayload};const root=${dataPayload}||new markmap.Transformer().transform(md).root;const initialTransform=${initialTransform};const depth=node=>node.state?.depth||0;const svg=document.querySelector("#map");const map=markmap.Markmap.create(svg,{autoFit:false,duration:350,maxWidth:${n.mapSettings?.wrapWidth||240},spacingHorizontal:80,spacingVertical:${defaultMapSpacing},...(colors?{color:node=>mapBranchColor(node,colors)}:{}),lineWidth:node=>depth(node)===1?3:depth(node)===2?2:1.5,style:id=>"#"+id+" .markmap-link{stroke-linecap:round;stroke-linejoin:round}"});${enableMapLineWeights.toString()};enableMapLineWeights(svg,map);ConceptMarkmapLayouts.install(map,()=>(${JSON.stringify(n.mapSettings||{})}));${createWheelInputState.toString()};const wheelInput=createWheelInputState();${isTouchpadPinch.toString()};${wheelZoomSensitivity.toString()};${enableMapCameraFrames.toString()};let mapNavigation={drag:1};try{mapNavigation=JSON.parse(localStorage.getItem("reflatex-navigation")||"{}")}catch{}enableMapCameraFrames(svg,map,mapNavigation);${enableMapLocalFit.toString()};enableMapLocalFit(svg,map);(async()=>{await document.fonts.ready;await map.setData(root);svg.querySelectorAll("pre code").forEach(code=>{if(window.hljs){try{hljs.highlightElement(code)}catch{}}});ConceptTextHighlights.paint(document.querySelector(".map-pane"),highlights);if(initialTransform){const t=d3.zoomIdentity.translate(initialTransform.x,initialTransform.y).scale(initialTransform.k);d3.select(svg).call(map.zoom.transform,t)}else await map.fit()})().catch(error=>{document.querySelector(".map-pane").textContent="Could not render this map: "+error.message});<\/script></body></html>`;
   const tab=window.open();if(!tab){alert("Allow pop-ups to open this mind map.");return}
   tab.document.write(html);tab.document.close();
 }
@@ -4571,7 +4571,7 @@ document.addEventListener("paste",async e=>{
  e.preventDefault();
  if(recoveryLoading)await window.conceptcardsReady;
  const p=worldPoint(innerWidth/2,innerHeight/2);
- const n=makeNote(md,p.x-300,p.y-150,600,true);
+ const n=makeNote(md,p.x-300,p.y-150,600,true,null,newCardFont(),newCardSize());
  select(n);layoutCards(true);
  focusSelected('readable');
 });

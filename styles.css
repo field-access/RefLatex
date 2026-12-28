@@ -189,8 +189,8 @@ body.dark .map-card .markmap-node pre{
  overflow-wrap:anywhere;
  user-select:text;
  cursor:pointer;
- --card-font-scale:1;
 }
+.card{--card-font-scale:1}
 .card:not(.map-card) .cardbody{
  --reading-font-size:calc(18px * var(--card-font-scale));
  --card-paragraph-gap:var(--reading-paragraph-gap,.6em);--card-code-line-height:var(--reading-code-line-height,1.5);
